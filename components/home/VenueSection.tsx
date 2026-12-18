@@ -1,10 +1,9 @@
 "use client";
 import { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import VenueCard from './VenueCard';
-import { Venue } from '@/types';
+import VenueCard from '@/components/venue/VenueCard'; // <-- UPDATED IMPORT
 
-export default function VenueSection({ title, venues }: { title: string; venues: Venue[] }) {
+export default function VenueSection({ title, venues }: { title: string; venues: any[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const scroll = (direction: 'left' | 'right') => {
@@ -39,7 +38,7 @@ export default function VenueSection({ title, venues }: { title: string; venues:
         }}
       >
         {venues.map((venue) => (
-          <VenueCard key={venue.id} venue={venue} />
+          <VenueCard key={venue._id || venue.id} venue={venue} />
         ))}
       </div>
     </section>

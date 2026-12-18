@@ -1,0 +1,81 @@
+import { NextResponse } from 'next/server';
+import connectToDatabase from '@/lib/mongodb';
+import Venue from '@/models/Venue';
+import Review from '@/models/Review';
+
+export async function GET() {
+  try {
+    await connectToDatabase();
+    
+    // 1. Fetch all venues
+    const venues = await Venue.find({}).lean();
+
+    // 2. Fetch all reviews to extract unique events per venue
+    const reviews = await Review.find({}).select('venueId eventName').lean();
+    
+    // Group unique events by venueId (which stores the venue name)
+    const eventsMap: { [key: string]: Set<string> } = {};
+    reviews.forEach((r: any) => {
+      if (r.venueId && r.eventName) {
+        if (!eventsMap[r.venueId]) eventsMap[r.venueId] = new Set();
+        eventsMap[r.venueId].add(r.eventName);
+      }
+    });
+
+    // 3. Attach the unique events array to each venue
+    const venuesWithEvents = venues.map((venue: any) => ({
+      ...venue,
+      events: Array.from(eventsMap[venue.name] || [])
+    }));
+
+    return NextResponse.json({ success: true, data: venuesWithEvents });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    await connectToDatabase();
+    const body = await request.json();
+
+    if (!body.name || !body.location) {
+      return NextResponse.json({ success: false, error: 'Venue name and location are required.' }, { status: 400 });
+    }
+
+    const baseSlug = body.name
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-');
+
+    let slug = baseSlug;
+    let counter = 1;
+    while (await Venue.findOne({ slug })) {
+      slug = `${baseSlug}-${counter}`;
+      counter++;
+    }
+
+    const existingVenue = await Venue.findOne({ name: body.name });
+    if (existingVenue) {
+      return NextResponse.json({ success: true, data: existingVenue, message: 'Venue already exists.' });
+    }
+
+    const newVenue = await Venue.create({
+      name: body.name,
+      slug: slug,
+      location: body.location || 'Location TBD',
+      capacity: body.capacity || 0,
+      sportType: 'Tennis',
+      imageUrl: 'https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?q=80&w=600&auto=format&fit=crop',
+      views: 0,
+      recentViews: 0,
+      likes: 0,
+      totalReviews: 0,
+    });
+
+    return NextResponse.json({ success: true, data: newVenue }, { status: 201 });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
