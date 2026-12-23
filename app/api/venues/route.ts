@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
 import Venue from '@/models/Venue';
 import Review from '@/models/Review';
+import { createClient } from '@/lib/supabase/server';
+
+const DEFAULT_VENUE_IMAGE =
+  'https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?q=80&w=600&auto=format&fit=crop';
 
 export async function GET() {
   try {
@@ -36,6 +40,14 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    // 1. Auth gate — only logged-in users can create venues
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
+    }
+
     await connectToDatabase();
     const body = await request.json();
 
@@ -43,11 +55,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Venue name and location are required.' }, { status: 400 });
     }
 
+    // Return existing venue if the name already exists
+    const existingVenue = await Venue.findOne({ name: body.name });
+    if (existingVenue) {
+      return NextResponse.json({ success: true, data: existingVenue, message: 'Venue already exists.' });
+    }
+
     const baseSlug = body.name
       .toLowerCase()
       .replace(/[^a-z0-9\s-]/g, '')
       .replace(/\s+/g, '-')
-      .replace(/-+/g, '-');
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'venue';
 
     let slug = baseSlug;
     let counter = 1;
@@ -56,25 +75,42 @@ export async function POST(request: Request) {
       counter++;
     }
 
-    const existingVenue = await Venue.findOne({ name: body.name });
-    if (existingVenue) {
-      return NextResponse.json({ success: true, data: existingVenue, message: 'Venue already exists.' });
+    // #32 / #33 — take sportType + imageUrl from body, with safe defaults
+    const sportType =
+      typeof body.sportType === 'string' && body.sportType.trim()
+        ? body.sportType.trim()
+        : 'Other';
+
+    const imageUrl =
+      typeof body.imageUrl === 'string' && body.imageUrl.trim()
+        ? body.imageUrl.trim()
+        : DEFAULT_VENUE_IMAGE;
+
+    try {
+      const newVenue = await Venue.create({
+        name: body.name,
+        slug,
+        location: body.location || 'Location TBD',
+        capacity: typeof body.capacity === 'number' && body.capacity > 0 ? body.capacity : 0,
+        sportType,
+        imageUrl,
+        views: 0,
+        recentViews: 0,
+        likes: 0,
+        totalReviews: 0,
+      });
+
+      return NextResponse.json({ success: true, data: newVenue }, { status: 201 });
+    } catch (createError: any) {
+      // #30 — slug race: another request took the slug between the check and the insert
+      if (createError?.code === 11000) {
+        return NextResponse.json(
+          { success: false, error: 'Venue slug conflict — please retry.' },
+          { status: 409 }
+        );
+      }
+      throw createError;
     }
-
-    const newVenue = await Venue.create({
-      name: body.name,
-      slug: slug,
-      location: body.location || 'Location TBD',
-      capacity: body.capacity || 0,
-      sportType: 'Tennis',
-      imageUrl: 'https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?q=80&w=600&auto=format&fit=crop',
-      views: 0,
-      recentViews: 0,
-      likes: 0,
-      totalReviews: 0,
-    });
-
-    return NextResponse.json({ success: true, data: newVenue }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

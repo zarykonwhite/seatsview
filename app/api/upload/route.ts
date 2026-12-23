@@ -1,71 +1,46 @@
-// import { NextResponse } from 'next/server';
-// import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
-// import crypto from 'crypto';
-
-// export const dynamic = 'force-dynamic';
-
-// const s3Client = new S3Client({
-//   region: 'auto',
-//   endpoint: process.env.R2_ENDPOINT,
-//   credentials: {
-//     accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-//     secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-//   },
-// });
-
-// export async function POST(request: Request) {
-//   try {
-//     const formData = await request.formData();
-//     const file = formData.get('file') as File | null;
-
-//     if (!file) {
-//       return NextResponse.json({ success: false, error: 'No file provided in request' }, { status: 400 });
-//     }
-
-//     const bytes = await file.arrayBuffer();
-//     const buffer = Buffer.from(bytes);
-
-//     const uniqueFileName = `${crypto.randomBytes(16).toString('hex')}-${file.name.replace(/\s/g, '_')}`;
-
-//     const command = new PutObjectCommand({
-//       Bucket: process.env.R2_BUCKET_NAME,
-//       Key: uniqueFileName,
-//       Body: buffer,
-//       ContentType: file.type,
-//     });
-
-//     await s3Client.send(command);
-
-//     const publicUrl = `${process.env.R2_PUBLIC_URL}/${uniqueFileName}`;
-    
-//     // 🚨 AGGRESSIVE LOGGING
-//     console.log(`[R2 UPLOAD SUCCESS]: ${publicUrl}`);
-
-//     return NextResponse.json({ success: true, url: publicUrl });
-
-//   } catch (error: any) {
-//     console.error("[R2 UPLOAD FATAL ERROR]:", error);
-//     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-//   }
-// }
-
 import { NextResponse } from 'next/server';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto';
+import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
-const s3Client = new S3Client({
-  region: 'auto',
-  endpoint: process.env.R2_ENDPOINT,
-  credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-  },
-});
+// #27 — lazy S3 client: read env + construct on first use, not at module load.
+let cachedS3: S3Client | null = null;
+
+function getS3Client(): S3Client {
+  if (cachedS3) return cachedS3;
+
+  const endpoint = process.env.R2_ENDPOINT;
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+
+  if (!endpoint || !accessKeyId || !secretAccessKey) {
+    throw new Error('R2 storage is not configured (missing R2_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY).');
+  }
+
+  cachedS3 = new S3Client({
+    region: 'auto',
+    endpoint,
+    credentials: { accessKeyId, secretAccessKey },
+  });
+
+  return cachedS3;
+}
+
+const MAX_IMAGE_SIZE = 3 * 1024 * 1024;   // 3MB
+const MAX_VIDEO_SIZE = 7 * 1024 * 1024;   // 7MB — duration (15s) is checked client-side
 
 export async function POST(request: Request) {
   try {
+    // 1. Auth gate — only logged-in users can upload
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
 
@@ -86,15 +61,18 @@ export async function POST(request: Request) {
       }, { status: 400 });
     }
 
-    const MAX_IMAGE_SIZE = 3 * 1024 * 1024; 
-    const MAX_VIDEO_SIZE = 7 * 1024 * 1024; 
-
     if (isImage && file.size > MAX_IMAGE_SIZE) {
       return NextResponse.json({ success: false, error: 'Image is too large. Maximum size is 3MB.' }, { status: 400 });
     }
 
     if (isVideo && file.size > MAX_VIDEO_SIZE) {
       return NextResponse.json({ success: false, error: 'Video is too large. Maximum size is 7MB.' }, { status: 400 });
+    }
+
+    const bucket = process.env.R2_BUCKET_NAME;
+    const publicBase = process.env.R2_PUBLIC_URL;
+    if (!bucket || !publicBase) {
+      throw new Error('R2 storage is not configured (missing R2_BUCKET_NAME / R2_PUBLIC_URL).');
     }
 
     const bytes = await file.arrayBuffer();
@@ -104,18 +82,17 @@ export async function POST(request: Request) {
     const uniqueFileName = `${crypto.randomBytes(16).toString('hex')}-${safeOriginalName}`;
 
     const command = new PutObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME,
+      Bucket: bucket,
       Key: uniqueFileName,
       Body: buffer,
       ContentType: file.type,
-      ContentDisposition: isImage || isVideo ? 'inline' : 'attachment', 
+      ContentDisposition: 'inline',
     });
 
-    await s3Client.send(command);
+    await getS3Client().send(command);
 
-    const publicUrl = `${process.env.R2_PUBLIC_URL}/${uniqueFileName}`;
+    const publicUrl = `${publicBase}/${uniqueFileName}`;
     
-    // 🚨 FIXED: Wrapped in development check
     if (process.env.NODE_ENV === 'development') {
       console.log(`[R2 UPLOAD SUCCESS]: ${publicUrl}`);
     }

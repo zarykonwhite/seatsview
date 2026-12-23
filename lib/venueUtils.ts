@@ -1,64 +1,102 @@
 import Review from '@/models/Review';
+import ViewEvent from '@/models/ViewEvent';
+
+const VIDEO_REGEX = /\.(mp4|webm|ogg|mov|m4v)$/i;
+const isVideo = (url: string) => VIDEO_REGEX.test(url);
+
+const RECENT_WINDOW_HOURS = 48;
 
 export async function getVenuesWithStats(venues: any[]) {
-  const allReviews = await Review.find({}).lean();
+  if (!venues || venues.length === 0) return [];
 
-  // 1. Group reviews by venue
-  const venueReviewsMap: { [key: string]: any[] } = {};
-  
-  allReviews.forEach((review: any) => {
-    const vName = review.venueId;
-    if (!venueReviewsMap[vName]) venueReviewsMap[vName] = [];
-    venueReviewsMap[vName].push(review);
+  const venueNames = venues.map((v: any) => v.name).filter(Boolean);
+
+  // ─── 1. Review stats via ONE aggregation (#37) ────────────────────────────
+  // No full documents hydrated — Mongo groups and returns only the numbers.
+  const reviewStats = await Review.aggregate([
+    { $match: { venueId: { $in: venueNames } } },
+    {
+      $group: {
+        _id: '$venueId',
+        realReviewCount: { $sum: 1 },
+        realLikes: { $sum: { $ifNull: ['$likes', 0] } },
+        totalRating: {
+          $sum: {
+            $cond: [
+              { $and: [{ $isNumber: '$rating' }, { $gte: ['$rating', 1] }, { $lte: ['$rating', 5] }] },
+              '$rating',
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+
+  const statsByName: Record<string, { realReviewCount: number; realLikes: number; totalRating: number }> = {};
+  reviewStats.forEach((s: any) => {
+    statsByName[s._id] = {
+      realReviewCount: s.realReviewCount,
+      realLikes: s.realLikes,
+      totalRating: s.totalRating,
+    };
   });
 
-  // 2. Process each venue
+  // ─── 2. Recent (48h) view counts via ONE aggregation (#38 / #39) ──────────
+  const since = new Date(Date.now() - RECENT_WINDOW_HOURS * 60 * 60 * 1000);
+
+  const recentViewsAgg = await ViewEvent.aggregate([
+    { $match: { venueId: { $in: venueNames }, createdAt: { $gte: since } } },
+    { $group: { _id: '$venueId', recentViews: { $sum: 1 } } },
+  ]);
+
+  const recentByName: Record<string, number> = {};
+  recentViewsAgg.forEach((r: any) => { recentByName[r._id] = r.recentViews; });
+
+  // ─── 3. Media selection: still needs the candidate reviews ────────────────
+  // Only the media fields, still projected (no reviewText, userId, etc.).
+  const mediaReviews = await Review.find({
+    venueId: { $in: venueNames },
+    'mediaUrls.0': { $exists: true },
+  })
+    .select('venueId likes mediaUrls createdAt updatedAt')
+    .lean();
+
+  const mediaByVenue: Record<string, any[]> = {};
+  mediaReviews.forEach((r: any) => {
+    if (!mediaByVenue[r.venueId]) mediaByVenue[r.venueId] = [];
+    mediaByVenue[r.venueId].push(r);
+  });
+
+  // ─── 4. Merge everything per venue ────────────────────────────────────────
   return venues.map((venue: any) => {
-    const reviews = venueReviewsMap[venue.name] || [];
+    const s = statsByName[venue.name] || { realReviewCount: 0, realLikes: 0, totalRating: 0 };
+    const realRating = s.realReviewCount > 0 ? s.totalRating / s.realReviewCount : 0;
 
-    // Calculate Totals
-    let totalLikes = 0;
-    let totalRating = 0;
-    reviews.forEach((r: any) => {
-      totalLikes += (r.likes || 0);
-      totalRating += r.rating;
-    });
+    // Media selection (highest-liked images first, else highest-liked video)
+    let displayMedia: { type: 'image' | 'video'; url: string }[] = [];
+    const mediaCandidates = mediaByVenue[venue.name] || [];
 
-    const realReviewCount = reviews.length;
-    const realRating = realReviewCount > 0 ? (totalRating / realReviewCount) : 0;
-
-    // 🚨 3. MEDIA SELECTION LOGIC 🚨
-    let displayMedia: { type: 'image' | 'video', url: string }[] = [];
-
-    if (reviews.length > 0) {
-      // Sort reviews: Highest Likes first, then Newest
-      const sortedReviews = [...reviews].sort((a, b) => {
+    if (mediaCandidates.length > 0) {
+      const sorted = [...mediaCandidates].sort((a, b) => {
         const likesA = a.likes || 0;
         const likesB = b.likes || 0;
         if (likesB !== likesA) return likesB - likesA;
         return new Date(b.createdAt || b.updatedAt || 0).getTime() - new Date(a.createdAt || a.updatedAt || 0).getTime();
       });
 
-      const isVideo = (url: string) => /\.(mp4|webm|ogg|mov|m4v)$/i.test(url);
-
-      // Scenario A: Find the highest liked review WITH images
-      const highestLikedWithImages = sortedReviews.find(r => 
-        r.mediaUrls && r.mediaUrls.some((url: string) => url && !isVideo(url))
+      const highestLikedWithImages = sorted.find(r =>
+        r.mediaUrls?.some((url: string) => url && !isVideo(url))
       );
 
       if (highestLikedWithImages) {
-        // Show its images
         const images = highestLikedWithImages.mediaUrls.filter((url: string) => url && !isVideo(url));
         displayMedia = images.map((url: string) => ({ type: 'image', url }));
-      } 
-      else {
-        // Scenario B: No images exist in any review. Fall back to the latest review WITH a video.
-        const highestLikedWithVideos = sortedReviews.find(r => 
-          r.mediaUrls && r.mediaUrls.some((url: string) => url && isVideo(url))
+      } else {
+        const highestLikedWithVideos = sorted.find(r =>
+          r.mediaUrls?.some((url: string) => url && isVideo(url))
         );
-
         if (highestLikedWithVideos) {
-          // Show its first video
           const video = highestLikedWithVideos.mediaUrls.find((url: string) => url && isVideo(url));
           if (video) displayMedia = [{ type: 'video', url: video }];
         }
@@ -67,12 +105,13 @@ export async function getVenuesWithStats(venues: any[]) {
 
     return {
       ...venue,
-      realLikes: totalLikes,
-      realReviewCount: realReviewCount,
-      realRating: realRating,
+      realLikes: s.realLikes,
+      realReviewCount: s.realReviewCount,
+      realRating,
       displayCapacity: venue.officialCapacity || venue.capacity || 0,
       realViews: venue.views || 0,
-      displayMedia, // 🚨 Pass the calculated media array
+      recentViews: recentByName[venue.name] || 0,  // 🚨 derived from ViewEvent (last 48h)
+      displayMedia,
     };
   });
 }

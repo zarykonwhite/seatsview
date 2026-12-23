@@ -2,13 +2,35 @@ const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 
-const envPath = path.resolve(__dirname, '.env.local');
-const envContent = fs.readFileSync(envPath, 'utf8');
-const MONGODB_URI = envContent.split('MONGODB_URI=')[1].split('\n')[0].trim();
+// ─── Safe env loading (#47) ──────────────────────────────────────────────────
+function loadEnv() {
+  const envPath = path.resolve(__dirname, '.env.local');
+  if (!fs.existsSync(envPath)) {
+    console.error('❌ .env.local not found at', envPath);
+    process.exit(1);
+  }
+  const envContent = fs.readFileSync(envPath, 'utf8');
+  const match = envContent.match(/^\s*MONGODB_URI\s*=\s*(.+)\s*$/m);
+  if (!match) {
+    console.error('❌ MONGODB_URI not found in .env.local');
+    process.exit(1);
+  }
+  // Strip optional surrounding quotes and trailing \r
+  return match[1].trim().replace(/^['"]|['"]$/g, '');
+}
 
+const MONGODB_URI = loadEnv();
+
+// ─── Safety guard (#47) ──────────────────────────────────────────────────────
+if (process.env.NODE_ENV === 'production') {
+  console.error('❌ Refusing to run seed in production (would wipe all venues).');
+  process.exit(1);
+}
+
+// ─── Schema (mirrors models/Venue.ts) ────────────────────────────────────────
 const VenueSchema = new mongoose.Schema({
   name: String,
-  slug: String, // 🚨 NEW
+  slug: String,
   location: String,
   capacity: Number,
   imageUrl: String,
@@ -17,6 +39,7 @@ const VenueSchema = new mongoose.Schema({
   recentViews: Number,
   likes: Number,
   totalReviews: Number,
+  isVerified: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
 });
 
@@ -25,7 +48,7 @@ const Venue = mongoose.models.Venue || mongoose.model('Venue', VenueSchema);
 const venuesToSeed = [
   {
     name: 'Centre Court',
-    slug: 'centre-court', // 🚨 NEW
+    slug: 'centre-court',
     location: 'Wimbledon, London, England',
     capacity: 14979,
     imageUrl: 'https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?q=80&w=600&auto=format&fit=crop',
@@ -34,6 +57,7 @@ const venuesToSeed = [
     recentViews: 12000,
     likes: 2800,
     totalReviews: 84500,
+    isVerified: true,
   },
   {
     name: 'Rod Laver Arena',
@@ -46,6 +70,7 @@ const venuesToSeed = [
     recentViews: 950000,
     likes: 1200000,
     totalReviews: 12000,
+    isVerified: true,
   },
   {
     name: 'Arthur Ashe Stadium',
@@ -58,6 +83,7 @@ const venuesToSeed = [
     recentViews: 45000,
     likes: 1500,
     totalReviews: 35000,
+    isVerified: true,
   },
   {
     name: 'Court Philippe-Chatrier',
@@ -70,6 +96,7 @@ const venuesToSeed = [
     recentViews: 8000,
     likes: 900,
     totalReviews: 25000,
+    isVerified: true,
   }
 ];
 
@@ -82,6 +109,7 @@ async function seedDatabase() {
     console.log('✅ Database seeded with slugs!');
   } catch (error) {
     console.error('❌ Error seeding database:', error);
+    process.exitCode = 1;
   } finally {
     mongoose.connection.close();
     console.log('Database connection closed.');

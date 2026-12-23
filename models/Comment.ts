@@ -5,16 +5,17 @@ const CommentSchema = new mongoose.Schema(
     reviewId: { type: String, required: true },
     parentId: { type: String, default: null },
     username: { type: String, default: 'Anonymous' },
+    userId: { type: String, default: null },
     text: { type: String, required: true },
-    likes: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
 
-if (mongoose.models.Comment) {
-  mongoose.deleteModel('Comment');
-}
+// Indexes
+CommentSchema.index({ reviewId: 1, createdAt: -1 });
+CommentSchema.index({ parentId: 1 });
+CommentSchema.index({ userId: 1 });
 
-const Comment = mongoose.model('Comment', CommentSchema);
+const Comment = mongoose.models.Comment || mongoose.model('Comment', CommentSchema);
 
 export default Comment;

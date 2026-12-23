@@ -4,10 +4,15 @@ import { useEffect } from 'react';
 
 export default function ViewTracker({ slug }: { slug: string }) {
   useEffect(() => {
-    // Fire and forget
-    fetch(`/api/venues/${slug}/view`, { method: 'POST' })
-      .catch(err => console.error("View tracking failed:", err));
+    const path = window.location.pathname + window.location.search;
+
+    // Fire and forget — include the visited path for analytics
+    fetch(`/api/venues/${slug}/view`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    }).catch(err => console.error("View tracking failed:", err));
   }, [slug]);
 
-  return null; // It renders absolutely nothing visible
+  return null;
 }

@@ -5,6 +5,11 @@ import Review from '@/models/Review';
 
 export const dynamic = 'force-dynamic';
 
+/** Escape regex metacharacters so user input is matched literally (fixes #42). */
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export async function GET(request: Request) {
   try {
     await connectToDatabase();
@@ -15,32 +20,63 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: true, data: [] });
     }
 
-    // 1. Find matching venues (using regex for partial matches)
+    const escaped = escapeRegex(query.trim());
+
+    // 1. Find matching venues (partial match, escaped input)
     const venues = await Venue.find({
       $or: [
-        { name: { $regex: query, $options: 'i' } },
-        { location: { $regex: query, $options: 'i' } },
-        { sportType: { $regex: query, $options: 'i' } }
+        { name: { $regex: escaped, $options: 'i' } },
+        { location: { $regex: escaped, $options: 'i' } },
+        { sportType: { $regex: escaped, $options: 'i' } }
       ]
     }).limit(8).lean();
 
-    // 2. Calculate real stats for these venues
-    const venuesWithStats = await Promise.all(venues.map(async (venue: any) => {
-      const reviews = await Review.find({ venueId: venue.name }); // 🚨 Removed .lean() here
-      
-      let totalRating = 0;
-      reviews.forEach((r: any) => { totalRating += r.rating; });
-      
-      const realReviewCount = reviews.length;
-      const realRating = realReviewCount > 0 ? (totalRating / realReviewCount) : 0;
+    if (venues.length === 0) {
+      return NextResponse.json({ success: true, data: [] });
+    }
+
+    // 2. One aggregation for all matched venues (fixes N+1 #43)
+    const venueNames = venues.map((v: any) => v.name);
+
+    const stats = await Review.aggregate([
+      { $match: { venueId: { $in: venueNames } } },
+      {
+        $group: {
+          _id: '$venueId',
+          realReviewCount: { $sum: 1 },
+          // #44 — NaN guard: treat missing/invalid ratings as 0
+          totalRating: {
+            $sum: {
+              $cond: [
+                { $and: [{ $isNumber: '$rating' }, { $gte: ['$rating', 1] }, { $lte: ['$rating', 5] }] },
+                '$rating',
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]);
+
+    const statsByName: Record<string, { realReviewCount: number; totalRating: number }> = {};
+    stats.forEach((s: any) => {
+      statsByName[s._id] = {
+        realReviewCount: s.realReviewCount,
+        totalRating: s.totalRating,
+      };
+    });
+
+    const venuesWithStats = venues.map((venue: any) => {
+      const s = statsByName[venue.name] || { realReviewCount: 0, totalRating: 0 };
+      const realRating = s.realReviewCount > 0 ? s.totalRating / s.realReviewCount : 0;
 
       return {
         ...venue,
         realRating,
-        realReviewCount,
-        displayCapacity: venue.officialCapacity || venue.capacity || 0
+        realReviewCount: s.realReviewCount,
+        displayCapacity: venue.officialCapacity || venue.capacity || 0,
       };
-    }));
+    });
 
     return NextResponse.json({ success: true, data: venuesWithStats });
   } catch (error: any) {

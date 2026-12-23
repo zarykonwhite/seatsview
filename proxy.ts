@@ -14,6 +14,7 @@ export async function proxy(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value, options }) => {
+            request.cookies.set(name, value)
             response.cookies.set(name, value, options)
           })
         },
@@ -23,9 +24,14 @@ export async function proxy(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  // 🚨 PROTECT /add ROUTE
-  if (request.nextUrl.pathname.startsWith('/add') && !user) {
-    return NextResponse.redirect(new URL('/sign-in', request.url))
+  // 🚨 PROTECT /add AND /profile ROUTES
+  const protectedPaths = ['/add', '/profile']
+  const isProtected = protectedPaths.some(p => request.nextUrl.pathname.startsWith(p))
+
+  if (isProtected && !user) {
+    const signInUrl = new URL('/sign-in', request.url)
+    signInUrl.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
+    return NextResponse.redirect(signInUrl)
   }
 
   return response

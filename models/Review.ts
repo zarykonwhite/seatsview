@@ -13,17 +13,19 @@ const ReviewSchema = new mongoose.Schema(
     likes: { type: Number, default: 0 },
     comments: { type: Number, default: 0 },
     username: { type: String, default: 'Anonymous' }, 
+    userId: { type: String, default: null },
+    likedBy: { type: [String], default: [] },
+    bookmarkedBy: { type: [String], default: [] },
   },
-  { 
-    timestamps: true, // 🚨 This ensures createdAt and updatedAt are ALWAYS set
-    strict: false 
-  }
+  { timestamps: true }
 );
 
-if (mongoose.models.Review) {
-  delete mongoose.models.Review;
-}
+// Indexes
+ReviewSchema.index({ venueId: 1, section: 1, row: 1, seat: 1 });
+ReviewSchema.index({ userId: 1 });
+ReviewSchema.index({ likedBy: 1 });
+ReviewSchema.index({ bookmarkedBy: 1 });
 
-const Review = mongoose.model('Review', ReviewSchema);
+const Review = mongoose.models.Review || mongoose.model('Review', ReviewSchema);
 
 export default Review;

@@ -1,10 +1,12 @@
+
 import Header from '@/components/ui/Header';
 import connectToDatabase from '@/lib/mongodb';
 import Venue from '@/models/Venue';
 import Review from '@/models/Review';
 import SeatPageContent from '@/components/venue/SeatPageContent';
 import CreatePostButton from '@/components/ui/CreatePostButton';
-import ViewTracker from '@/components/ui/ViewTracker'; // 🚨 Import
+import ViewTracker from '@/components/ui/ViewTracker';
+import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +24,10 @@ export default async function SeatPage({
 
   await connectToDatabase();
 
-  // Note: Server-side fetch for view tracking removed.
+  // Authenticate user to get currentUserId for ownership checks
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const currentUserId = user?.id ?? null;
 
   const venueData = await Venue.findOne({ slug }).lean();
   
@@ -55,9 +60,11 @@ export default async function SeatPage({
         block={block} 
         row={row} 
         seat={seat} 
+        slug={slug}
         reviews={formattedReviews} 
         uniqueEvents={uniqueEvents}
         highlightId={highlightId}
+        currentUserId={currentUserId}
       />
       <CreatePostButton />
     </main>
