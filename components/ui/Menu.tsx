@@ -28,8 +28,8 @@ export default function Menu() {
       if (!buttonRef.current) return;
       const rect = buttonRef.current.getBoundingClientRect();
       setCoords({
-        top: rect.bottom + 8,           // 8px below the button
-        right: window.innerWidth - rect.right, // aligned to the button's right edge
+        top: rect.bottom + 8,
+        right: window.innerWidth - rect.right,
       });
     };
 
@@ -48,6 +48,8 @@ export default function Menu() {
     { name: 'Become Partner', path: '/partner' },
     { name: 'About', path: '/about' },
     { name: 'F&Q', path: '/faq' },
+    { name: 'Contact', path: '/contact' },
+    { name: 'Legal', path: '/terms' },
   ];
 
   const handleSignOut = async () => {

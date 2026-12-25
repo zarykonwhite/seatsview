@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { X, Send } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
+import ReportButton from '@/components/ui/ReportButton';
 
 interface CommentsModalProps {
   isOpen: boolean;
@@ -17,11 +18,15 @@ function CommentItem({
   comment,
   isReply = false,
   onReply,
+  currentUserId,
 }: {
   comment: any;
   isReply?: boolean;
   onReply: (parentId: string, username: string) => void;
+  currentUserId: string | null;
 }) {
+  const isOwn = currentUserId !== null && comment.userId === currentUserId;
+
   return (
     <div className={`flex gap-3 ${isReply ? 'ml-8 mt-3' : 'mt-4'}`}>
       <div className="w-8 h-8 rounded-full bg-[#2a2a2a] flex-shrink-0 flex items-center justify-center text-xs font-bold text-gray-400">
@@ -36,16 +41,19 @@ function CommentItem({
         </div>
         <p className="text-sm text-gray-300 mt-1">{comment.text}</p>
 
-        {!isReply && (
-          <div className="flex items-center gap-4 mt-1.5">
+        <div className="flex items-center gap-4 mt-1.5">
+          {!isReply && (
             <button
               onClick={() => onReply(comment._id, comment.username || 'Anonymous')}
               className="text-xs text-gray-500 hover:text-gray-300 font-medium"
             >
               Reply
             </button>
-          </div>
-        )}
+          )}
+          {!isOwn && (
+            <ReportButton targetType="comment" targetId={comment._id} size="sm" />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -179,6 +187,7 @@ export default function CommentsModal({
                     <CommentItem
                       comment={comment}
                       onReply={(id, username) => setReplyTo({ id, username })}
+                      currentUserId={currentUserId}
                     />
                     {getReplies(comment._id).map(reply => (
                       <CommentItem
@@ -186,6 +195,7 @@ export default function CommentsModal({
                         comment={reply}
                         isReply={true}
                         onReply={() => {}}
+                        currentUserId={currentUserId}
                       />
                     ))}
                   </div>

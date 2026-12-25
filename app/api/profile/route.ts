@@ -3,6 +3,7 @@ import connectToDatabase from '@/lib/mongodb';
 import Profile from '@/models/Profile';
 import { createClient } from '@/lib/supabase/server';
 import { getOrCreateProfile, validateUsername } from '@/lib/profile';
+import { enforceRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,10 @@ export async function PATCH(request: Request) {
     if (!user) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
+
+    // Rate limit — 5 profile updates/hour per user
+    const limited = await enforceRateLimit('profileUpdate', user.id);
+    if (limited) return limited;
 
     const body = await request.json();
     const username = typeof body.username === 'string' ? body.username.trim() : '';

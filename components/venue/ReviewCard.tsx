@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import CommentsModal from './CommentsModal';
 import ReviewLikeButton from '@/components/ui/ReviewLikeButton';
 import BookmarkButton from '@/components/ui/BookmarkButton';
+import ReportButton from '@/components/ui/ReportButton';
 
 interface ReviewCardProps {
   review: any;
@@ -30,8 +31,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
   const [isDeleting, setIsDeleting] = useState(false);
 
   const [showScrollBtns, setShowScrollBtns] = useState(false);
-  const scrollTimeoutRef = useRef<NodeJS.Timeout>();
-
+  const scrollTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
   const [scale, setScale] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -293,6 +293,10 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
                 reviewId={review._id}
                 initialBookmarked={initialBookmarked}
               />
+
+              {!isOwner && (
+                <ReportButton targetType="review" targetId={review._id} size="sm" />
+              )}
 
               {isOwner && (
                 <div className="relative" ref={menuRef}>

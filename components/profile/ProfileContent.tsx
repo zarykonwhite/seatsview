@@ -18,6 +18,20 @@ interface ProfileContentProps {
 
 type Tab = 'reviews' | 'liked' | 'bookmarked';
 
+function ModerationBadge({ status }: { status?: string }) {
+  if (!status || status === 'approved') return null;
+  const colors: Record<string, string> = {
+    flagged: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+    pending: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+    rejected: 'bg-red-500/10 text-red-400 border-red-500/20',
+  };
+  return (
+    <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${colors[status] || 'bg-gray-500/10 text-gray-400 border-gray-500/20'}`}>
+      {status}
+    </span>
+  );
+}
+
 export default function ProfileContent({
   profile,
   myReviews,
@@ -28,13 +42,11 @@ export default function ProfileContent({
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>('reviews');
 
-  // Username editing
   const [isEditing, setIsEditing] = useState(false);
   const [draftUsername, setDraftUsername] = useState(profile.username);
   const [isSaving, setIsSaving] = useState(false);
   const [usernameError, setUsernameError] = useState<string | null>(null);
 
-  // Delete state
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -185,11 +197,12 @@ export default function ProfileContent({
             const seatUrl = review.venueSlug
               ? `/venue/${review.venueSlug}/block/${encodeURIComponent(review.section)}/row/${encodeURIComponent(review.row)}/seat/${encodeURIComponent(review.seat)}`
               : '#';
+            const isDeleted = !!review.deletedAt;
 
             return (
               <div
                 key={review._id}
-                className="bg-[#141414] rounded-2xl border border-white/5 overflow-hidden"
+                className={`bg-[#141414] rounded-2xl border border-white/5 overflow-hidden ${isDeleted ? 'opacity-60' : ''}`}
               >
                 <div className="flex gap-4 p-4">
                   {/* Thumbnail */}
@@ -223,8 +236,11 @@ export default function ProfileContent({
                         ))}
                       </div>
                     </div>
-                    <p className="text-gray-400 text-xs mt-1">
-                      @{review.username || 'Anonymous'} · Block {review.section} · Row {review.row} · Seat {review.seat}
+                    <p className="text-gray-400 text-xs mt-1 flex items-center gap-2">
+                      <span className="truncate">
+                        @{review.username || 'Anonymous'} · Block {review.section} · Row {review.row} · Seat {review.seat}
+                      </span>
+                      <ModerationBadge status={review.moderationStatus} />
                     </p>
                     <p className="text-gray-300 text-sm mt-1 truncate">{review.reviewText}</p>
 
@@ -241,8 +257,8 @@ export default function ProfileContent({
                     </div>
                   </div>
 
-                  {/* Delete (only on My Reviews tab) */}
-                  {showDelete && (
+                  {/* Delete (only on My Reviews tab, and not for deleted items) */}
+                  {showDelete && !isDeleted && (
                     <div className="flex-shrink-0">
                       {confirmDeleteId === review._id ? (
                         <div className="flex flex-col gap-1">

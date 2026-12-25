@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto';
 import { createClient } from '@/lib/supabase/server';
+import { enforceRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +41,10 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
+
+    // Rate limit — 10 uploads/hour per user
+    const limited = await enforceRateLimit('uploadPresign', user.id);
+    if (limited) return limited;
 
     const formData = await request.formData();
     const file = formData.get('file') as File | null;

@@ -27,7 +27,13 @@ export default async function BlockPage({ params }: { params: Promise<{ slug: st
     );
   }
 
-  const reviews = await Review.find({ venueId: venueData.name, section: block }).lean();
+  // Public fetch — only approved, non-deleted reviews
+  const reviews = await Review.find({
+    venueId: venueData.name,
+    section: block,
+    moderationStatus: 'approved',
+    deletedAt: null,
+  }).lean();
 
   const rowsMap: { [key: string]: any } = {};
   
@@ -38,7 +44,6 @@ export default async function BlockPage({ params }: { params: Promise<{ slug: st
     }
     rowsMap[rowNumber].reviews.push(review);
     rowsMap[rowNumber].totalRating += review.rating;
-    // 🚨 Sums up all likes in this row
     rowsMap[rowNumber].likes += (review.likes || 0);
   });
 

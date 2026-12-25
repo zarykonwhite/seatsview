@@ -3,6 +3,7 @@ import connectToDatabase from '@/lib/mongodb';
 import Venue from '@/models/Venue';
 import Review from '@/models/Review';
 import { createClient } from '@/lib/supabase/server';
+import { enforceRateLimit } from '@/lib/rate-limit';
 
 const DEFAULT_VENUE_IMAGE =
   'https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?q=80&w=600&auto=format&fit=crop';
@@ -47,6 +48,10 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
+
+    // Rate limit — 3 venue submissions/day per user
+    const limited = await enforceRateLimit('venueSubmit', user.id);
+    if (limited) return limited;
 
     await connectToDatabase();
     const body = await request.json();
@@ -102,7 +107,7 @@ export async function POST(request: Request) {
 
       return NextResponse.json({ success: true, data: newVenue }, { status: 201 });
     } catch (createError: any) {
-      // #30 — slug race: another request took the slug between the check and the insert
+      // #30 — slug race
       if (createError?.code === 11000) {
         return NextResponse.json(
           { success: false, error: 'Venue slug conflict — please retry.' },

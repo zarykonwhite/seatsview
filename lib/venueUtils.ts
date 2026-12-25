@@ -12,9 +12,15 @@ export async function getVenuesWithStats(venues: any[]) {
   const venueNames = venues.map((v: any) => v.name).filter(Boolean);
 
   // ─── 1. Review stats via ONE aggregation (#37) ────────────────────────────
-  // No full documents hydrated — Mongo groups and returns only the numbers.
+  // Only approved, non-deleted reviews count toward the public stats.
   const reviewStats = await Review.aggregate([
-    { $match: { venueId: { $in: venueNames } } },
+    {
+      $match: {
+        venueId: { $in: venueNames },
+        moderationStatus: 'approved',
+        deletedAt: null,
+      },
+    },
     {
       $group: {
         _id: '$venueId',
@@ -53,11 +59,12 @@ export async function getVenuesWithStats(venues: any[]) {
   const recentByName: Record<string, number> = {};
   recentViewsAgg.forEach((r: any) => { recentByName[r._id] = r.recentViews; });
 
-  // ─── 3. Media selection: still needs the candidate reviews ────────────────
-  // Only the media fields, still projected (no reviewText, userId, etc.).
+  // ─── 3. Media selection: candidate reviews (approved only) ────────────────
   const mediaReviews = await Review.find({
     venueId: { $in: venueNames },
     'mediaUrls.0': { $exists: true },
+    moderationStatus: 'approved',
+    deletedAt: null,
   })
     .select('venueId likes mediaUrls createdAt updatedAt')
     .lean();
@@ -110,7 +117,7 @@ export async function getVenuesWithStats(venues: any[]) {
       realRating,
       displayCapacity: venue.officialCapacity || venue.capacity || 0,
       realViews: venue.views || 0,
-      recentViews: recentByName[venue.name] || 0,  // 🚨 derived from ViewEvent (last 48h)
+      recentViews: recentByName[venue.name] || 0,
       displayMedia,
     };
   });

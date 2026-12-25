@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { BarChart3, Flag, ShieldCheck, User as UserIcon, Menu, X } from 'lucide-react';
+import { BarChart3, Flag, ShieldCheck, User as UserIcon, Menu, X, LayoutTemplate } from 'lucide-react';
 
 interface AdminShellProps {
   username: string;
@@ -32,6 +32,7 @@ export default function AdminShell({ username, role, email, children }: AdminShe
   const navItems = [
     { label: 'Analytics', href: '/admin', icon: BarChart3, active: pathname === '/admin' },
     { label: 'Flagged Content', href: '/admin/flagged-content', icon: Flag, active: pathname.startsWith('/admin/flagged-content') },
+    { label: 'Site Content', href: '/admin/site-content', icon: LayoutTemplate, active: pathname.startsWith('/admin/site-content') },
   ];
 
   return (

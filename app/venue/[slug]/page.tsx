@@ -13,7 +13,6 @@ export default async function VenuePage({ params }: { params: Promise<{ slug: st
 
   await connectToDatabase();
 
-  // 🚨 FIXED: Query by slug, not name
   const venueData = await Venue.findOne({ slug }).lean();
 
   if (!venueData) {
@@ -28,7 +27,12 @@ export default async function VenuePage({ params }: { params: Promise<{ slug: st
     );
   }
 
-  const reviewsData = await Review.find({ venueId: venueData.name }).lean();
+  // Public fetch — only approved, non-deleted reviews
+  const reviewsData = await Review.find({
+    venueId: venueData.name,
+    moderationStatus: 'approved',
+    deletedAt: null,
+  }).lean();
 
   const formattedVenue = JSON.parse(JSON.stringify(venueData));
   const formattedReviews = JSON.parse(JSON.stringify(reviewsData));

@@ -5,12 +5,18 @@ import Comment from '@/models/Comment';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { createClient } from '@/lib/supabase/server';
 import { getUsernameForUser } from '@/lib/profile';
+import {
+  moderateText,
+  moderateImage,
+  moderateVideo,
+  decideVideoVerdict,
+} from '@/lib/moderation';
+import { enforceRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_VIDEO_DURATION_SECONDS = 15;
 
-// #27 — lazy S3 client: read env + construct on first use, not at module load.
 let cachedS3: S3Client | null = null;
 
 function getS3Client(): S3Client {
@@ -33,16 +39,22 @@ function getS3Client(): S3Client {
   return cachedS3;
 }
 
-// 🚨 UPDATED POST: Create a new review with Auth
+function isVideoUrl(url: string): boolean {
+  return /\.(mp4|webm|ogg|mov|m4v)$/i.test(url);
+}
+
 export async function POST(request: Request) {
   try {
-    // 1. Authenticate the user
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
     if (!user) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
+
+    // Rate limit — 5 reviews/hour per user
+    const limited = await enforceRateLimit('reviewCreate', user.id);
+    if (limited) return limited;
 
     await connectToDatabase();
     const body = await request.json();
@@ -63,7 +75,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'mediaUrls must be an array.' }, { status: 400 });
     }
 
-    // Server-side video duration validation (client sends videoDurations: number[])
     if (body.videoDurations !== undefined) {
       if (!Array.isArray(body.videoDurations)) {
         return NextResponse.json({ success: false, error: 'videoDurations must be an array.' }, { status: 400 });
@@ -78,14 +89,84 @@ export async function POST(request: Request) {
       }
     }
 
-    if (process.env.NODE_ENV === 'development') {
-      console.log(`[DB SAVING]: Review for ${body.eventName}`);
+    // ─── MODERATION ─────────────────────────────────────────────────────────
+    const moderationFlags: string[] = [];
+    let verdict: 'approved' | 'flagged' | 'rejected' | 'pending' = 'approved';
+
+    // 1. Text moderation
+    const textResult = await moderateText(body.reviewText);
+    if (textResult.flags.length > 0) {
+      moderationFlags.push(...textResult.flags);
+      verdict = 'flagged';
+    }
+    if (textResult.failed) {
+      verdict = 'flagged';
     }
 
-    // 2. Get the username from the Profile (creates profile if missing)
+    // 2. Media URLs — must all point to our R2 public bucket (SSRF / external content guard)
+    const mediaUrls: string[] = Array.isArray(body.mediaUrls) ? body.mediaUrls : [];
+    const r2Base = process.env.R2_PUBLIC_URL;
+    if (mediaUrls.some((u) => typeof u !== 'string' || !r2Base || !u.startsWith(`${r2Base}/`))) {
+      return NextResponse.json({ success: false, error: 'Invalid media URL.' }, { status: 400 });
+    }
+
+    // 3. Image moderation (each image)
+    const imageUrls = mediaUrls.filter((u) => !isVideoUrl(u));
+    for (const imgUrl of imageUrls) {
+      const imgResult = await moderateImage(imgUrl);
+      if (imgResult.flags.length > 0) {
+        moderationFlags.push(...imgResult.flags);
+        verdict = 'flagged';
+      }
+      if (imgResult.failed) verdict = 'flagged';
+    }
+
+    // 4. Video moderation (Clef-omni) — download from R2 and send as base64
+    const videoUrls = mediaUrls.filter((u) => isVideoUrl(u));
+    for (const videoUrl of videoUrls) {
+      try {
+        const videoRes = await fetch(videoUrl);
+        if (videoRes.ok) {
+          const buf = Buffer.from(await videoRes.arrayBuffer());
+          const contentType = videoRes.headers.get('content-type') || 'video/mp4';
+          const videoResult = await moderateVideo(buf, contentType);
+
+          if (videoResult.failed) {
+            moderationFlags.push('clef-omni:error');
+            verdict = 'flagged';
+          } else {
+            const decided = decideVideoVerdict(videoResult.scores);
+            if (decided.verdict === 'rejected') {
+              verdict = 'rejected';
+              moderationFlags.push(...decided.flags);
+            } else if (decided.verdict === 'flagged') {
+              if (verdict !== 'rejected') verdict = 'flagged';
+              moderationFlags.push(...decided.flags);
+            }
+          }
+        } else {
+          moderationFlags.push('video:download_failed');
+          verdict = 'flagged';
+        }
+      } catch (err) {
+        console.error('[VIDEO MODERATION ERROR]:', err);
+        moderationFlags.push('video:error');
+        verdict = 'flagged';
+      }
+    }
+
+    // Rejected content isn't saved at all
+    if (verdict === 'rejected') {
+      return NextResponse.json(
+        { success: false, error: 'This content was rejected by moderation.', flags: moderationFlags },
+        { status: 422 }
+      );
+    }
+
+    // 2. Get username from Profile
     const username = await getUsernameForUser(user);
 
-    // 3. Create the review with an explicit field allow-list (never spread raw body)
+    // 3. Create the review with moderation status
     const newReview = await Review.create({
       venueId: body.venueId,
       eventName: body.eventName,
@@ -94,13 +175,15 @@ export async function POST(request: Request) {
       seat: body.seat,
       rating: body.rating,
       reviewText: body.reviewText,
-      mediaUrls: Array.isArray(body.mediaUrls) ? body.mediaUrls : [],
+      mediaUrls,
       userId: user.id,
       username,
+      moderationStatus: verdict,
+      moderationFlags,
     });
 
     if (process.env.NODE_ENV === 'development') {
-      console.log(`[DB SUCCESS]: ${newReview._id} by ${newReview.username}`);
+      console.log(`[DB SUCCESS]: ${newReview._id} by ${newReview.username} (${verdict})`);
     }
 
     return NextResponse.json({ success: true, data: newReview }, { status: 201 });
@@ -110,10 +193,9 @@ export async function POST(request: Request) {
   }
 }
 
-// 🚨 UPDATED DELETE: Auth + Owner check + Delete comments + Media from R2
+// 🚨 DELETE: Auth + Owner check + soft delete (180-day retention per IT Rules)
 export async function DELETE(request: Request) {
   try {
-    // 1. Authenticate the user
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
@@ -129,54 +211,50 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: 'Review ID is required' }, { status: 400 });
     }
 
-    // 2. Find the review
     const review = await Review.findById(id);
 
     if (!review) {
       return NextResponse.json({ success: false, error: 'Review not found' }, { status: 404 });
     }
 
-    // 3. Check ownership
     if (review.userId !== user.id) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
-    // 4. Delete all associated media files from Cloudflare R2
+    // Soft delete — keep the record for 180 days (IT Rules), hide from public
+    review.deletedAt = new Date();
+    review.deletedBy = user.id;
+    review.moderationStatus = 'rejected';
+    await review.save();
+
+    // Hard-delete associated comments
+    await Comment.deleteMany({ reviewId: id });
+
+    // Delete media from R2
     if (review.mediaUrls && review.mediaUrls.length > 0) {
       const baseUrl = process.env.R2_PUBLIC_URL || '';
       const bucket = process.env.R2_BUCKET_NAME;
 
       if (bucket && baseUrl) {
-        const s3 = getS3Client();
-        for (const fullUrl of review.mediaUrls) {
-          try {
-            const fileName = fullUrl.replace(`${baseUrl}/`, '');
-
-            if (fileName && fileName !== fullUrl) {
-              const command = new DeleteObjectCommand({
-                Bucket: bucket,
-                Key: fileName,
-              });
-              await s3.send(command);
-
-              if (process.env.NODE_ENV === 'development') {
-                console.log(`[R2 DELETED]: ${fileName}`);
+        try {
+          const s3 = getS3Client();
+          for (const fullUrl of review.mediaUrls) {
+            try {
+              const fileName = fullUrl.replace(`${baseUrl}/`, '');
+              if (fileName && fileName !== fullUrl) {
+                await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: fileName }));
               }
+            } catch (r2Error) {
+              console.error(`Failed to delete R2 file: ${fullUrl}`, r2Error);
             }
-          } catch (r2Error) {
-            console.error(`Failed to delete R2 file: ${fullUrl}`, r2Error);
           }
+        } catch (s3Err) {
+          console.error('[S3 init error]', s3Err);
         }
       }
     }
 
-    // 5. Delete all comments for this review
-    await Comment.deleteMany({ reviewId: id });
-
-    // 6. Delete the review from MongoDB
-    await Review.findByIdAndDelete(id);
-
-    return NextResponse.json({ success: true, message: 'Review and media deleted successfully' });
+    return NextResponse.json({ success: true, message: 'Review deleted (soft-deleted, retained 180 days per IT Rules)' });
   } catch (error: any) {
     console.error("[DB DELETE ERROR]:", error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

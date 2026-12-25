@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
@@ -12,7 +11,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
   const touchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const autoScrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [isInteracting, setIsInteracting] = useState(false);
-  
+
   const [showMobileButtons, setShowMobileButtons] = useState(false);
   const mobileBtnTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -25,7 +24,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
     autoScrollTimeoutRef.current = setTimeout(() => {
       if (scrollRef.current) {
         const { scrollLeft, scrollWidth, clientWidth } = scrollRef.current;
-        
+
         if (scrollLeft >= (scrollWidth - clientWidth - 10)) {
           scrollRef.current.scrollTo({ left: 0, behavior: 'instant' });
           setTimeout(() => {
@@ -54,12 +53,12 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
     setIsInteracting(true);
     if (autoScrollTimeoutRef.current) clearTimeout(autoScrollTimeoutRef.current);
   };
-  
+
   const handleMouseLeave = () => {
     setIsInteracting(false);
     startAutoScroll();
   };
-  
+
   const handleTouchStart = () => {
     setIsInteracting(true);
     setShowMobileButtons(true);
@@ -67,10 +66,10 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
     if (touchTimeoutRef.current) clearTimeout(touchTimeoutRef.current);
     if (autoScrollTimeoutRef.current) clearTimeout(autoScrollTimeoutRef.current);
   };
-  
+
   const handleTouchEnd = () => {
     if (touchTimeoutRef.current) clearTimeout(touchTimeoutRef.current);
-    
+
     if (mobileBtnTimeoutRef.current) clearTimeout(mobileBtnTimeoutRef.current);
     mobileBtnTimeoutRef.current = setTimeout(() => setShowMobileButtons(false), 2000);
 
@@ -83,7 +82,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
   const scroll = (direction: 'left' | 'right') => {
     if (scrollRef.current) {
       const { clientWidth, scrollLeft, scrollWidth } = scrollRef.current;
-      
+
       if (direction === 'right') {
         if (scrollLeft >= (scrollWidth - clientWidth - 10)) {
           scrollRef.current.scrollTo({ left: 0, behavior: 'instant' });
@@ -113,14 +112,13 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
       <div className="max-w-7xl mx-auto px-4 lg:px-0 mb-4 flex justify-between items-end">
         <h2 className="text-white font-bold text-xl">Popular Events</h2>
       </div>
-      
+
       <div className="relative max-w-7xl mx-auto">
-        
-        {/* 🚨 MOBILE BUTTONS (Overlay on top of carousel) 🚨 */}
-        {/* We place them in a container that is exactly the height of the mobile media area (h-64) */}
+
+        {/* MOBILE BUTTONS */}
         <div className="md:hidden absolute top-0 left-0 w-full h-64 pointer-events-none z-30">
-          <button 
-            onClick={(e) => { e.preventDefault(); scroll('left'); }} 
+          <button
+            onClick={(e) => { e.preventDefault(); scroll('left'); }}
             className={`
               absolute left-1 top-1/2 -translate-y-1/2 p-2 pointer-events-auto
               bg-black/50 backdrop-blur-md rounded-full text-white transition-opacity duration-300
@@ -129,8 +127,8 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
-          <button 
-            onClick={(e) => { e.preventDefault(); scroll('right'); }} 
+          <button
+            onClick={(e) => { e.preventDefault(); scroll('right'); }}
             className={`
               absolute right-1 top-1/2 -translate-y-1/2 p-2 pointer-events-auto
               bg-black/50 backdrop-blur-md rounded-full text-white transition-opacity duration-300
@@ -141,7 +139,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
           </button>
         </div>
 
-        <div 
+        <div
           ref={scrollRef}
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
@@ -153,18 +151,20 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
           {loopedEvents.map((event, index) => {
             const venue = event.venueData;
             const venueSlug = venue?.slug || '#';
-            
+
             const capacity = venue ? (venue.displayCapacity || 0) : 0;
             const rating = venue ? (venue.realRating || 0) : 0;
             const reviewCount = venue ? (venue.realReviewCount || 0) : 0;
 
+            const hasOverlay = Boolean(event.title || event.subtitle);
+
             return (
-              <div 
-                key={`${event.id}-${index}`} 
+              <div
+                key={`${event.id}-${index}`}
                 className="flex-none w-screen md:w-full snap-center flex flex-col md:flex-row md:h-[400px]"
               >
                 {/* MEDIA SECTION */}
-                <Link 
+                <Link
                   href={`/venue/${venueSlug}`}
                   className="w-full md:w-[60%] h-64 md:h-full relative md:rounded-2xl overflow-hidden flex-shrink-0 border-b border-white/10 md:border md:border-white/10 block group"
                 >
@@ -174,7 +174,8 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
                     <Image src={event.mediaUrl} alt={event.title || 'Event Media'} fill className="object-cover group-hover:scale-105 transition-transform duration-500" sizes="(max-width: 768px) 100vw, 60vw" />
                   )}
 
-                  {(event.title || event.subtitle) && (
+                  {/* Conditional overlay — only when heading or subtitle exists */}
+                  {hasOverlay && (
                     <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent p-6 flex flex-col justify-end pointer-events-none">
                       {event.title && <h3 className="text-white font-black text-4xl md:text-6xl italic tracking-tighter drop-shadow-xl">{event.title}</h3>}
                       {event.subtitle && <p className="text-gray-200 text-sm md:text-lg font-medium mt-1 drop-shadow-md">{event.subtitle}</p>}
@@ -183,7 +184,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
                 </Link>
 
                 {/* INFO SECTION */}
-                <Link 
+                <Link
                   href={`/venue/${venueSlug}`}
                   className="w-full md:w-[40%] bg-[#141414] md:rounded-2xl p-5 md:p-6 md:border md:border-white/5 flex flex-col md:h-full hover:bg-[#1a1a1a] transition-colors group"
                 >
@@ -191,7 +192,9 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
                     <h4 className="text-white font-bold text-xl md:text-2xl leading-tight group-hover:text-[#4ade80] transition-colors">{event.eventName}</h4>
                     <div className="mt-2 space-y-1">
                       <p className="text-gray-400 text-sm truncate w-full">{venue ? venue.name : 'Venue TBD'} • {venue ? venue.location : 'Location TBD'}</p>
-                      <p className="text-[#4ade80] text-xs font-bold tracking-wide uppercase">{event.dates}</p>
+                      {event.dates && (
+                        <p className="text-[#4ade80] text-xs font-bold tracking-wide uppercase">{event.dates}</p>
+                      )}
                     </div>
                   </div>
 
@@ -212,7 +215,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
                       <Armchair className="w-4 h-4 text-gray-400" />
                       <span className="text-white text-xs md:text-sm font-bold">{formatExactNumber(capacity)}</span>
                     </div>
-                    
+
                     <div className="flex items-center gap-2">
                       <div className="flex">
                         {[...Array(5)].map((_, i) => (
@@ -228,15 +231,15 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
           })}
         </div>
 
-        {/* 🚨 DESKTOP BUTTONS 🚨 */}
-        <button 
-          onClick={() => scroll('left')} 
+        {/* DESKTOP BUTTONS */}
+        <button
+          onClick={() => scroll('left')}
           className="hidden md:block absolute top-1/2 -translate-y-1/2 z-20 p-3 bg-black/50 backdrop-blur-md rounded-full text-white hover:bg-black/80 transition-all left-2 opacity-0 group-hover/carousel:opacity-100"
         >
           <ChevronLeft className="w-6 h-6" />
         </button>
-        <button 
-          onClick={() => scroll('right')} 
+        <button
+          onClick={() => scroll('right')}
           className="hidden md:block absolute top-1/2 -translate-y-1/2 z-20 p-3 bg-black/50 backdrop-blur-md rounded-full text-white hover:bg-black/80 transition-all right-2 opacity-0 group-hover/carousel:opacity-100"
         >
           <ChevronRight className="w-6 h-6" />

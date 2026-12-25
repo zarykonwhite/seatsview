@@ -6,8 +6,9 @@ import SuperHeroCarousel from '@/components/home/SuperHeroCarousel';
 import CreatePostButton from '@/components/ui/CreatePostButton';
 import connectToDatabase from '@/lib/mongodb';
 import Venue from '@/models/Venue';
+import SiteContent from '@/models/SiteContent';
 import { getVenuesWithStats } from '@/lib/venueUtils';
-import { heroBanners, sponsorBanners } from '@/lib/mockData';
+import { heroBanners as staticHeroBanners, sponsorBanners as staticSponsorBanners } from '@/lib/mockData';
 import { upcomingEvents } from '@/config/events';
 
 export const dynamic = 'force-dynamic';
@@ -18,16 +19,48 @@ export default async function Home() {
   const rawVenues = await Venue.find({}).lean();
   const allVenuesWithStats = await getVenuesWithStats(rawVenues);
 
-  // Enrich Events with real Venue Data
-  const enrichedEvents = upcomingEvents.map(event => {
-    const linkedVenue = allVenuesWithStats.find(v => v.name === event.venueId);
-    return {
-      ...event,
-      venueData: linkedVenue || null
-    };
-  });
+  // ─── Site Content from DB (admin-managed) with static fallback ────────────
+  const siteDocs = await SiteContent.find({ key: { $in: ['superHero', 'hero', 'ad'] } }).lean();
+  const byKey: Record<string, any> = {};
+  for (const d of siteDocs as any[]) byKey[d.key] = d.data;
 
-  // Sort for Trending
+  // Super hero events: DB banners → enrich with venue stats, or fallback to static config
+  let enrichedEvents: any[];
+  if (Array.isArray(byKey.superHero) && byKey.superHero.length > 0) {
+    enrichedEvents = byKey.superHero.map((banner: any) => {
+      const linkedVenue = allVenuesWithStats.find((v: any) => v.name === banner.venueName);
+      return {
+        id: banner.id,
+        title: banner.heading || '',
+        subtitle: banner.subtitle || '',
+        eventName: banner.eventName,
+        venueId: banner.venueName,
+        dates: '',                       // not stored on banner — optional
+        mediaUrl: banner.mediaUrl,
+        highlights: banner.highlights || [],
+        venueData: linkedVenue || null,
+      };
+    });
+  } else {
+    enrichedEvents = upcomingEvents.map((event) => {
+      const linkedVenue = allVenuesWithStats.find((v: any) => v.name === event.venueId);
+      return { ...event, venueData: linkedVenue || null };
+    });
+  }
+
+  // Hero banners: DB → fallback to static
+  const heroBanners =
+    Array.isArray(byKey.hero) && byKey.hero.length > 0
+      ? byKey.hero.filter((b: any) => b.enabled)
+      : staticHeroBanners;
+
+  // Ad widget: DB → fallback to static
+  const adWidget =
+    byKey.ad && typeof byKey.ad === 'object'
+      ? (byKey.ad.enabled ? byKey.ad : null)
+      : staticSponsorBanners[0] || null;
+
+  // ─── Sorting ──────────────────────────────────────────────────────────────
   const trendingVenues = [...allVenuesWithStats]
     .sort((a, b) => {
       const viewsA = a.recentViews || 0;
@@ -37,7 +70,6 @@ export default async function Home() {
     })
     .slice(0, 10);
 
-  // Sort for Most Visited
   const mostVisitedVenues = [...allVenuesWithStats]
     .sort((a, b) => {
       const viewsA = a.realViews || 0;
@@ -58,17 +90,18 @@ export default async function Home() {
       
       <div className="max-w-7xl mx-auto pt-4 space-y-8 lg:px-0">
         
-        <SuperHeroCarousel events={formattedEvents} />
+        {formattedEvents.length > 0 && <SuperHeroCarousel events={formattedEvents} />}
 
-        <div>
-          {/* 🚨 CHANGED HEADING HERE 🚨 */}
-          <h2 className="text-white font-bold text-xl px-4 lg:px-0 mb-4">Featured</h2>
-          <HeroCarousel banners={heroBanners} />
-        </div>
+        {heroBanners.length > 0 && (
+          <div>
+            <h2 className="text-white font-bold text-xl px-4 lg:px-0 mb-4">Featured</h2>
+            <HeroCarousel banners={heroBanners} />
+          </div>
+        )}
 
         <VenueSection title="Trending" venues={formattedTrending} />
         
-        <SponsorBanner banner={sponsorBanners[0]} />
+        {adWidget && <SponsorBanner banner={adWidget} />}
         
         <VenueSection title="Most Visited" venues={formattedMostVisited} />
 

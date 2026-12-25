@@ -1,8 +1,8 @@
-
 import { NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
 import Review from '@/models/Review';
 import { createClient } from '@/lib/supabase/server';
+import { enforceRateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +15,10 @@ export async function POST(request: Request) {
     if (!user) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
+
+    // Rate limit — 60 likes/minute per user
+    const limited = await enforceRateLimit('like', user.id);
+    if (limited) return limited;
 
     await connectToDatabase();
     const body = await request.json();

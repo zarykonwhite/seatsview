@@ -1,4 +1,3 @@
-
 import Header from '@/components/ui/Header';
 import connectToDatabase from '@/lib/mongodb';
 import Venue from '@/models/Venue';
@@ -43,7 +42,18 @@ export default async function SeatPage({
     );
   }
 
-  const reviews = await Review.find({ venueId: venueData.name, section: block, row: row, seat: seat }).sort({ createdAt: -1 }).lean(); 
+  // Public fetch — only approved, non-deleted reviews
+  const reviews = await Review.find({
+    venueId: venueData.name,
+    section: block,
+    row: row,
+    seat: seat,
+    moderationStatus: 'approved',
+    deletedAt: null,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
   const uniqueEvents = Array.from(new Set(reviews.map((r: any) => r.eventName).filter(Boolean)));
   
   const formattedVenue = JSON.parse(JSON.stringify(venueData));

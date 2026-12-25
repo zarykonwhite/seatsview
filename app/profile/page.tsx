@@ -31,9 +31,26 @@ export default async function ProfilePage() {
   const profile = await getOrCreateProfile(user);
 
   const [myReviews, likedReviews, bookmarkedReviews] = await Promise.all([
-    Review.find({ userId: user.id }).sort({ createdAt: -1 }).lean(),
-    Review.find({ likedBy: user.id }).sort({ createdAt: -1 }).lean(),
-    Review.find({ bookmarkedBy: user.id }).sort({ createdAt: -1 }).lean(),
+    // My Reviews — all statuses (owner sees their own pending/flagged with badge)
+    Review.find({ userId: user.id })
+      .sort({ createdAt: -1 })
+      .lean(),
+    // Liked — only approved, non-deleted (can't show hidden content)
+    Review.find({
+      likedBy: user.id,
+      moderationStatus: 'approved',
+      deletedAt: null,
+    })
+      .sort({ createdAt: -1 })
+      .lean(),
+    // Bookmarked — only approved, non-deleted
+    Review.find({
+      bookmarkedBy: user.id,
+      moderationStatus: 'approved',
+      deletedAt: null,
+    })
+      .sort({ createdAt: -1 })
+      .lean(),
   ]);
 
   const [myWithSlugs, likedWithSlugs, bookmarkedWithSlugs] = await Promise.all([
