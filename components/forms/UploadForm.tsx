@@ -2,33 +2,23 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { 
-  Star, Check, ArrowRight, ArrowLeft, Sparkles, X, 
-  Search, UploadCloud, AlertCircle, Play, ChevronDown, MapPin 
+import {
+  Star, Check, ArrowRight, ArrowLeft, Sparkles, X,
+  Search, UploadCloud, AlertCircle, Play, ChevronDown, MapPin
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { compressImage } from '@/lib/image-compress';
+import { getVideoInfo, trimAndCompressVideo } from '@/lib/video-trim';
+import CompressionOverlay from '@/components/ui/CompressionOverlay';
+import ModerationOverlay from '@/components/ui/ModerationOverlay';
+import VideoTrimmerModal from '@/components/venue/VideoTrimmerModal';
 
 const MAX_VIDEO_DURATION_SECONDS = 15;
-const MAX_VIDEO_SIZE_BYTES = 7 * 1024 * 1024; // 7MB (original)
-const MAX_IMAGE_SIZE_BYTES = 3 * 1024 * 1024;
-
-/** Reads the duration (seconds) of a video File via a hidden <video> element. */
-function getVideoDuration(file: File): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    video.onloadedmetadata = () => {
-      URL.revokeObjectURL(url);
-      resolve(video.duration);
-    };
-    video.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Could not read video metadata'));
-    };
-    video.src = url;
-  });
-}
+const MAX_VIDEO_SIZE_BYTES = 4 * 1024 * 1024;       // final cap after compression
+const MAX_VIDEO_HARD_CAP_BYTES = 30 * 1024 * 1024;  // reject above this
+const MAX_IMAGE_SIZE_BYTES = 1024 * 1024;           // final cap after compression
+const MAX_IMAGE_HARD_CAP_BYTES = 10 * 1024 * 1024;  // reject above this
+const IMAGE_COMPRESS_THRESHOLD = 1.5 * 1024 * 1024; // compress if above this
 
 export default function UploadForm() {
   const router = useRouter();
@@ -54,7 +44,7 @@ export default function UploadForm() {
   const [mediaFiles, setMediaFiles] = useState<File[]>([]);
   const [mediaPreviews, setMediaPreviews] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [enlargedMedia, setEnlargedMedia] = useState<{ url: string; type: string } | null>(null); 
+  const [enlargedMedia, setEnlargedMedia] = useState<{ url: string; type: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [rating, setRating] = useState(0);
@@ -64,6 +54,17 @@ export default function UploadForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
+
+  // Overlays
+  const [compressing, setCompressing] = useState<{ kind: 'image' | 'video'; progress?: number; fileName?: string } | null>(null);
+  const [moderating, setModerating] = useState(false);
+  const [slowHint, setSlowHint] = useState(false);
+
+  // Trimmer
+  const [trimState, setTrimState] = useState<{
+    file: File;
+    durationSec: number;
+  } | null>(null);
 
   const [venues, setVenues] = useState<{ _id: string; name: string; location: string; recentViews: number; events: string[]; slug: string }[]>([]);
   const [isLoadingVenues, setIsLoadingVenues] = useState(true);
@@ -98,12 +99,8 @@ export default function UploadForm() {
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
-      }
-      if (eventDropdownRef.current && !eventDropdownRef.current.contains(event.target as Node)) {
-        setIsEventDropdownOpen(false);
-      }
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) setIsDropdownOpen(false);
+      if (eventDropdownRef.current && !eventDropdownRef.current.contains(event.target as Node)) setIsEventDropdownOpen(false);
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
@@ -112,8 +109,8 @@ export default function UploadForm() {
   const filteredVenues = useMemo(() => {
     const sorted = [...venues].sort((a, b) => (b.recentViews || 0) - (a.recentViews || 0));
     if (searchQuery.trim()) {
-      return sorted.filter(v => 
-        v.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      return sorted.filter(v =>
+        v.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         v.location.toLowerCase().includes(searchQuery.toLowerCase())
       ).slice(0, 7);
     }
@@ -127,9 +124,7 @@ export default function UploadForm() {
 
   const filteredEvents = useMemo(() => {
     if (eventSearchQuery.trim()) {
-      return availableEvents.filter(e => 
-        e.toLowerCase().includes(eventSearchQuery.toLowerCase())
-      ).slice(0, 7);
+      return availableEvents.filter(e => e.toLowerCase().includes(eventSearchQuery.toLowerCase())).slice(0, 7);
     }
     return availableEvents.slice(0, 7);
   }, [availableEvents, eventSearchQuery]);
@@ -138,9 +133,9 @@ export default function UploadForm() {
     setSelectedVenue(venue.name);
     setIsDropdownOpen(false);
     setSearchQuery('');
-    setEventName(''); 
+    setEventName('');
     setEventSearchQuery('');
-    setFormErrors(prev => ({...prev, venue: '', eventName: ''}));
+    setFormErrors(prev => ({ ...prev, venue: '', eventName: '' }));
   };
 
   const clearSelection = () => {
@@ -155,7 +150,7 @@ export default function UploadForm() {
     setEventName(evt);
     setIsEventDropdownOpen(false);
     setEventSearchQuery('');
-    setFormErrors(prev => ({...prev, eventName: ''}));
+    setFormErrors(prev => ({ ...prev, eventName: '' }));
   };
 
   const nextStep = () => {
@@ -178,7 +173,6 @@ export default function UploadForm() {
         return;
       }
     }
-
     setFormErrors({});
     setUploadError(null);
     if (currentStep < 3) setCurrentStep(currentStep + 1);
@@ -190,72 +184,138 @@ export default function UploadForm() {
     if (currentStep > 1) setCurrentStep(currentStep - 1);
   };
 
-  const handleFiles = async (files: File[]) => {
-    setUploadError(null);
-    let newImagesCount = mediaFiles.filter(f => f.type.startsWith('image/')).length;
-    let newVideosCount = mediaFiles.filter(f => f.type.startsWith('video/')).length;
+  const addFileToState = (file: File) => {
+    setMediaFiles(prev => [...prev, file]);
+    setMediaPreviews(prev => [...prev, URL.createObjectURL(file)]);
+  };
 
-    const validFiles: File[] = [];
-    const validPreviews: string[] = [];
+  /** Handle a single video file (after compression / trim). */
+  const addProcessedVideo = (file: File) => {
+    addFileToState(file);
+    setCompressing(null);
+  };
 
-    for (const file of files) {
-      if (file.type.startsWith('image/')) {
-        if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
-          setUploadError("Only JPG and PNG images are allowed.");
-          continue;
-        }
-        if (file.size > MAX_IMAGE_SIZE_BYTES) {
-          setUploadError("Image is too large. Maximum size is 3MB.");
-          continue;
-        }
-        if (newImagesCount >= 2) {
-          setUploadError("You can only upload a maximum of 2 images.");
-          continue;
-        }
-        newImagesCount++;
-      } 
-      else if (file.type.startsWith('video/')) {
-        // Original 7MB size cap
-        if (file.size > MAX_VIDEO_SIZE_BYTES) {
-          setUploadError("Video is too large. Maximum size is 7MB.");
-          continue;
-        }
-        if (newVideosCount >= 1) {
-          setUploadError("You can only upload a maximum of 1 video.");
-          continue;
-        }
-        // Duration check — read metadata from the file
-        try {
-          const duration = await getVideoDuration(file);
-          if (!isFinite(duration) || duration > MAX_VIDEO_DURATION_SECONDS) {
-            setUploadError(`Video is too long. Maximum length is ${MAX_VIDEO_DURATION_SECONDS} seconds.`);
-            continue;
-          }
-        } catch {
-          setUploadError("Could not read the video. Please try a different file.");
-          continue;
-        }
-        newVideosCount++;
-      } 
-      else {
-        setUploadError("Unsupported file type. Please upload JPG, PNG, or MP4.");
-        continue;
-      }
+  /** Called when the user confirms a trim range. */
+  const handleTrimConfirm = async (startSec: number, endSec: number) => {
+    if (!trimState) return;
+    const srcFile = trimState.file;
+    setTrimState(null);
 
-      validFiles.push(file);
-      validPreviews.push(URL.createObjectURL(file));
+    setCompressing({ kind: 'video', fileName: srcFile.name, progress: 0 });
+
+    try {
+      // Always compress after trim (the trimmed clip may still be > 4MB)
+      const { blob } = await trimAndCompressVideo(srcFile, {
+        startSec,
+        endSec,
+        maxBytes: MAX_VIDEO_SIZE_BYTES,
+        onProgress: (pct) => setCompressing(prev => prev ? { ...prev, progress: pct } : null),
+      });
+      const newFile = new File([blob], srcFile.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4' });
+      addProcessedVideo(newFile);
+    } catch (err: any) {
+      setCompressing(null);
+      setUploadError(err?.message || 'Failed to trim video');
+    }
+  };
+
+  /** Handle a picked/dropped image. */
+  const processImageFile = async (file: File) => {
+    if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
+      setUploadError("Only JPG and PNG images are allowed.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_HARD_CAP_BYTES) {
+      setUploadError("Image is too large. Maximum size is 10MB.");
+      return;
+    }
+    if (mediaFiles.filter(f => f.type.startsWith('image/')).length >= 2) {
+      setUploadError("You can only upload a maximum of 2 images.");
+      return;
     }
 
-    if (validFiles.length > 0) {
-      setMediaFiles([...mediaFiles, ...validFiles]);
-      setMediaPreviews([...mediaPreviews, ...validPreviews]);
+    if (file.size <= IMAGE_COMPRESS_THRESHOLD) {
+      addFileToState(file);
+      return;
+    }
+
+    // Compress
+    setCompressing({ kind: 'image', fileName: file.name });
+    try {
+      const { file: compressed } = await compressImage(file, MAX_IMAGE_SIZE_BYTES);
+      addFileToState(compressed);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Failed to compress image');
+    } finally {
+      setCompressing(null);
+    }
+  };
+
+  /** Handle a picked/dropped video. */
+  const processVideoFile = async (file: File) => {
+    if (mediaFiles.filter(f => f.type.startsWith('video/')).length >= 1) {
+      setUploadError("You can only upload a maximum of 1 video.");
+      return;
+    }
+    if (file.size > MAX_VIDEO_HARD_CAP_BYTES) {
+      setUploadError("Video is too large. Maximum size is 30MB.");
+      return;
+    }
+
+    try {
+      const info = await getVideoInfo(file);
+      if (!isFinite(info.durationSec) || info.durationSec <= 0) {
+        setUploadError("Could not read the video. Please try a different file.");
+        return;
+      }
+
+      if (info.durationSec > MAX_VIDEO_DURATION_SECONDS) {
+        // Open trimmer
+        setTrimState({ file, durationSec: info.durationSec });
+        return;
+      }
+
+      // ≤ 15s — check if needs compression
+      if (file.size > MAX_VIDEO_SIZE_BYTES) {
+        setCompressing({ kind: 'video', fileName: file.name, progress: 0 });
+        try {
+          const { blob } = await trimAndCompressVideo(file, {
+            startSec: 0,
+            endSec: info.durationSec,
+            maxBytes: MAX_VIDEO_SIZE_BYTES,
+            onProgress: (pct) => setCompressing(prev => prev ? { ...prev, progress: pct } : null),
+          });
+          const newFile = new File([blob], file.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4' });
+          addProcessedVideo(newFile);
+        } catch (err: any) {
+          setCompressing(null);
+          setUploadError(err?.message || 'Failed to compress video');
+        }
+      } else {
+        addFileToState(file);
+      }
+    } catch {
+      setUploadError("Could not read the video. Please try a different file.");
+    }
+  };
+
+  const handleFiles = async (files: File[]) => {
+    setUploadError(null);
+    for (const file of files) {
+      if (file.type.startsWith('image/')) {
+        await processImageFile(file);
+      } else if (file.type.startsWith('video/')) {
+        await processVideoFile(file);
+      } else {
+        setUploadError("Unsupported file type. Please upload JPG, PNG, or MP4.");
+      }
     }
   };
 
   const handleMediaUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length > 0) handleFiles(files);
-    e.target.value = ''; 
+    e.target.value = '';
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -281,9 +341,8 @@ export default function UploadForm() {
     if (!review.trim()) errors.review = "Please write a short review.";
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
-      return; 
+      return;
     }
-
     if (mediaFiles.length === 0) {
       alert("No media files selected. Please go back and upload a photo or video.");
       return;
@@ -291,6 +350,10 @@ export default function UploadForm() {
 
     setIsSubmitting(true);
     setFormErrors({});
+    setModerating(true);
+
+    // "Slow hint" — show after 4s
+    const slowTimer = setTimeout(() => setSlowHint(true), 4000);
 
     try {
       let finalVenueId = '';
@@ -306,10 +369,8 @@ export default function UploadForm() {
           }),
         });
         const venueData = await venueRes.json();
-        if (!venueData.success) {
-          throw new Error("Failed to create new venue: " + venueData.error);
-        }
-        finalVenueId = venueData.data.name; 
+        if (!venueData.success) throw new Error("Failed to create new venue: " + venueData.error);
+        finalVenueId = venueData.data.name;
       } else {
         const selected = venues.find(v => v.name === selectedVenue);
         if (!selected) throw new Error("Selected venue not found.");
@@ -322,8 +383,8 @@ export default function UploadForm() {
       for (const file of mediaFiles) {
         if (file.type.startsWith('video/')) {
           try {
-            const d = await getVideoDuration(file);
-            videoDurations.push(d);
+            const info = await getVideoInfo(file);
+            videoDurations.push(info.durationSec);
           } catch {
             videoDurations.push(0);
           }
@@ -332,25 +393,14 @@ export default function UploadForm() {
         const formData = new FormData();
         formData.append('file', file);
 
-        const uploadRes = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-
+        const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData });
         const uploadData = await uploadRes.json();
-        if (uploadData.success) {
-          uploadedUrls.push(uploadData.url);
-        } else {
-          throw new Error(`Failed to upload ${file.name}: ${uploadData.error}`);
-        }
+        if (uploadData.success) uploadedUrls.push(uploadData.url);
+        else throw new Error(`Failed to upload ${file.name}: ${uploadData.error}`);
       }
 
       if (uploadedUrls.length === 0) {
         throw new Error("No media files were uploaded. Please check file sizes and formats.");
-      }
-
-      if (process.env.NODE_ENV === 'development') {
-        console.log("🚀 Sending to DB with mediaUrls:", uploadedUrls);
       }
 
       const response = await fetch('/api/reviews', {
@@ -372,16 +422,18 @@ export default function UploadForm() {
       const data = await response.json();
 
       if (data.success) {
-        setIsSubmitting(false);
         setSuccess(true);
       } else {
         alert("Database Error: " + data.error);
-        setIsSubmitting(false);
       }
     } catch (error: any) {
       console.error(error);
-      alert(error.message); 
+      alert(error.message);
+    } finally {
+      clearTimeout(slowTimer);
       setIsSubmitting(false);
+      setModerating(false);
+      setSlowHint(false);
     }
   };
 
@@ -435,6 +487,23 @@ export default function UploadForm() {
 
   return (
     <div className="w-full max-w-xl mx-auto">
+      {/* Overlays */}
+      <CompressionOverlay
+        isOpen={!!compressing}
+        kind={compressing?.kind || 'image'}
+        progress={compressing?.progress}
+        fileName={compressing?.fileName}
+      />
+      <ModerationOverlay isOpen={moderating} slowHint={slowHint} />
+      <VideoTrimmerModal
+        isOpen={!!trimState}
+        file={trimState?.file || null}
+        durationSec={trimState?.durationSec || 0}
+        maxDurationSec={MAX_VIDEO_DURATION_SECONDS}
+        onConfirm={handleTrimConfirm}
+        onCancel={() => setTrimState(null)}
+      />
+
       <AnimatePresence>
         {enlargedMedia && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 md:p-10" onClick={() => setEnlargedMedia(null)}>
@@ -450,6 +519,7 @@ export default function UploadForm() {
         )}
       </AnimatePresence>
 
+      {/* Progress dots */}
       <div className="flex items-center justify-between mb-6 md:mb-8 relative">
         <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-1 bg-[#1a1a1a] rounded-full -z-10"></div>
         <div className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-[#4ade80] rounded-full transition-all duration-300 -z-10" style={{ width: `${((currentStep - 1) / 2) * 100}%` }}></div>
@@ -464,77 +534,45 @@ export default function UploadForm() {
         <AnimatePresence mode="wait" custom={1}>
           {currentStep === 1 && (
             <motion.div key="step1" initial="enter" animate="center" exit="exit" variants={slideVariants} transition={{ duration: 0.3 }} className="flex flex-col gap-4 md:gap-6">
-              
+
+              {/* VENUE */}
               <div className="flex flex-col gap-1.5 md:gap-2" ref={dropdownRef}>
                 <label className="text-gray-400 text-xs md:text-sm font-medium">Venue</label>
-                
                 {!isCreatingVenue ? (
                   <div className="relative">
-                    <div 
+                    <div
                       onClick={() => setIsDropdownOpen(true)}
                       className={`w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 border cursor-pointer flex items-center justify-between transition-colors ${formErrors.venue ? 'border-red-500 ring-1 ring-red-500' : isDropdownOpen ? 'border-[#4ade80] ring-1 ring-[#4ade80]' : 'border-white/5'}`}
                     >
                       <span className="truncate pr-2">{selectedVenue || (isLoadingVenues ? 'Loading venues...' : 'Search and select a venue...')}</span>
-                      
                       <div className="flex items-center gap-2 flex-shrink-0">
                         {selectedVenue ? (
-                          <button type="button" onClick={(e) => { e.stopPropagation(); clearSelection(); }} className="text-gray-400 hover:text-white">
-                            <X className="w-4 h-4" />
-                          </button>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); clearSelection(); }} className="text-gray-400 hover:text-white"><X className="w-4 h-4" /></button>
                         ) : (
-                          <>
-                            <Search className="w-4 h-4 text-gray-500" />
-                            <ChevronDown className="w-4 h-4 text-gray-500" />
-                          </>
+                          <><Search className="w-4 h-4 text-gray-500" /><ChevronDown className="w-4 h-4 text-gray-500" /></>
                         )}
                       </div>
                     </div>
-
                     <AnimatePresence>
                       {isDropdownOpen && (
-                        <motion.div 
-                          initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-                          className="absolute top-full left-0 w-full mt-2 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl overflow-hidden z-50"
-                        >
+                        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute top-full left-0 w-full mt-2 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl overflow-hidden z-50">
                           <div className="p-2 border-b border-white/5">
-                            <input 
-                              type="text" 
-                              autoFocus
-                              placeholder="Type to search..." 
-                              value={searchQuery} 
-                              onChange={(e) => setSearchQuery(e.target.value)} 
-                              className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 focus:outline-none" 
-                            />
+                            <input type="text" autoFocus placeholder="Type to search..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 focus:outline-none" />
                           </div>
-                          
                           <div className="max-h-60 overflow-y-auto py-1">
                             {filteredVenues.length > 0 ? (
                               filteredVenues.map((v) => (
-                                <button 
-                                  key={v._id} 
-                                  type="button"
-                                  onClick={() => selectVenue(v)} 
-                                  className="w-full text-left px-4 py-3 text-sm hover:bg-[#4ade80]/10 transition-colors flex flex-col gap-0.5"
-                                >
+                                <button key={v._id} type="button" onClick={() => selectVenue(v)} className="w-full text-left px-4 py-3 text-sm hover:bg-[#4ade80]/10 transition-colors flex flex-col gap-0.5">
                                   <span className="text-white font-medium truncate">{v.name}</span>
                                   <span className="text-gray-500 text-xs flex items-center gap-1 truncate"><MapPin className="w-3 h-3 flex-shrink-0" /> {v.location}</span>
                                 </button>
                               ))
                             ) : (
-                              <div className="px-4 py-6 text-center text-gray-500 text-sm">
-                                No venues found matching "{searchQuery}"
-                              </div>
+                              <div className="px-4 py-6 text-center text-gray-500 text-sm">No venues found matching "{searchQuery}"</div>
                             )}
                           </div>
-
                           <div className="p-2 border-t border-white/5 bg-[#141414]">
-                            <button 
-                              type="button" 
-                              onClick={() => { setIsCreatingVenue(true); setIsDropdownOpen(false); }} 
-                              className="w-full text-center px-4 py-2.5 text-sm text-[#4ade80] font-bold hover:bg-[#4ade80]/10 rounded-lg transition-colors"
-                            >
-                              + Create a new venue
-                            </button>
+                            <button type="button" onClick={() => { setIsCreatingVenue(true); setIsDropdownOpen(false); }} className="w-full text-center px-4 py-2.5 text-sm text-[#4ade80] font-bold hover:bg-[#4ade80]/10 rounded-lg transition-colors">+ Create a new venue</button>
                           </div>
                         </motion.div>
                       )}
@@ -543,98 +581,51 @@ export default function UploadForm() {
                 ) : (
                   <div className="flex flex-col gap-2 p-3 bg-[#1a1a1a] rounded-xl border border-white/5 relative">
                     <button type="button" onClick={() => setIsCreatingVenue(false)} className="absolute top-3 right-3 p-1 bg-white/10 rounded-full hover:bg-white/20 z-10"><X className="w-4 h-4 text-gray-400" /></button>
-                    
                     <input type="text" autoFocus maxLength={50} value={newVenueName} onChange={(e) => setNewVenueName(e.target.value)} placeholder="New venue name (Required)" className={`w-full bg-[#0f0f0f] text-white text-sm rounded-lg pl-3 pr-10 py-2 focus:outline-none border transition-colors ${formErrors.venue ? 'border-red-500' : 'border-transparent'}`} />
-                    
                     <input type="text" maxLength={100} value={newVenueLocation} onChange={(e) => setNewVenueLocation(e.target.value)} placeholder="Location (e.g. London, UK)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent" />
-                    
                     <input type="number" value={newVenueCapacity} onChange={(e) => setNewVenueCapacity(e.target.value)} placeholder="Capacity (e.g. 15000)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent" />
                   </div>
                 )}
                 {formErrors.venue && <p className="text-red-500 text-xs mt-1">{formErrors.venue}</p>}
               </div>
 
+              {/* EVENT */}
               <div className="flex flex-col gap-1.5 md:gap-2" ref={eventDropdownRef}>
                 <label className="text-gray-400 text-xs md:text-sm font-medium">Event Name</label>
-                
                 <div className="relative">
                   {availableEvents.length > 0 ? (
-                    <div 
-                      onClick={() => setIsEventDropdownOpen(true)}
-                      className={`w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 border cursor-pointer flex items-center justify-between transition-colors ${formErrors.eventName ? 'border-red-500 ring-1 ring-red-500' : isEventDropdownOpen ? 'border-[#4ade80] ring-1 ring-[#4ade80]' : 'border-white/5'}`}
-                    >
+                    <div onClick={() => setIsEventDropdownOpen(true)} className={`w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 border cursor-pointer flex items-center justify-between transition-colors ${formErrors.eventName ? 'border-red-500 ring-1 ring-red-500' : isEventDropdownOpen ? 'border-[#4ade80] ring-1 ring-[#4ade80]' : 'border-white/5'}`}>
                       <span className="truncate pr-2">{eventName || 'Search or select an event...'}</span>
-                      
                       <div className="flex items-center gap-2 flex-shrink-0">
                         {eventName ? (
-                          <button type="button" onClick={(e) => { e.stopPropagation(); setEventName(''); setIsEventDropdownOpen(true); }} className="text-gray-400 hover:text-white">
-                            <X className="w-4 h-4" />
-                          </button>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setEventName(''); setIsEventDropdownOpen(true); }} className="text-gray-400 hover:text-white"><X className="w-4 h-4" /></button>
                         ) : (
-                          <>
-                            <Search className="w-4 h-4 text-gray-500" />
-                            <ChevronDown className="w-4 h-4 text-gray-500" />
-                          </>
+                          <><Search className="w-4 h-4 text-gray-500" /><ChevronDown className="w-4 h-4 text-gray-500" /></>
                         )}
                       </div>
                     </div>
                   ) : (
-                    <input 
-                      type="text" 
-                      maxLength={100}
-                      value={eventName} 
-                      onChange={(e) => { setEventName(e.target.value); setFormErrors(prev => ({...prev, eventName: ''})); }} 
-                      placeholder={isCreatingVenue ? "e.g. First ever event" : "e.g. Wimbledon Finals 2026"} 
-                      className={`w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 focus:outline-none border transition-colors ${formErrors.eventName ? 'border-red-500 ring-1 ring-red-500' : 'focus:ring-1 focus:ring-[#4ade80] border-white/5'}`} 
-                    />
+                    <input type="text" maxLength={100} value={eventName} onChange={(e) => { setEventName(e.target.value); setFormErrors(prev => ({...prev, eventName: ''})); }} placeholder={isCreatingVenue ? "e.g. First ever event" : "e.g. Wimbledon Finals 2026"} className={`w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 focus:outline-none border transition-colors ${formErrors.eventName ? 'border-red-500 ring-1 ring-red-500' : 'focus:ring-1 focus:ring-[#4ade80] border-white/5'}`} />
                   )}
-
                   {availableEvents.length > 0 && (
                     <AnimatePresence>
                       {isEventDropdownOpen && (
-                        <motion.div 
-                          initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-                          className="absolute top-full left-0 w-full mt-2 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl overflow-hidden z-40"
-                        >
+                        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute top-full left-0 w-full mt-2 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl overflow-hidden z-40">
                           <div className="p-2 border-b border-white/5">
-                            <input 
-                              type="text" 
-                              autoFocus
-                              placeholder="Type to search events..." 
-                              value={eventSearchQuery} 
-                              onChange={(e) => setEventSearchQuery(e.target.value)} 
-                              className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 focus:outline-none" 
-                            />
+                            <input type="text" autoFocus placeholder="Type to search events..." value={eventSearchQuery} onChange={(e) => setEventSearchQuery(e.target.value)} className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 focus:outline-none" />
                           </div>
-                          
                           <div className="max-h-60 overflow-y-auto py-1">
                             {filteredEvents.length > 0 ? (
                               filteredEvents.map((evt, idx) => (
-                                <button 
-                                  key={idx} 
-                                  type="button"
-                                  onClick={() => selectEvent(evt)} 
-                                  className="w-full text-left px-4 py-3 text-sm hover:bg-[#4ade80]/10 transition-colors text-white font-medium truncate"
-                                >
-                                  {evt}
-                                </button>
+                                <button key={idx} type="button" onClick={() => selectEvent(evt)} className="w-full text-left px-4 py-3 text-sm hover:bg-[#4ade80]/10 transition-colors text-white font-medium truncate">{evt}</button>
                               ))
                             ) : (
-                              <div className="px-4 py-6 text-center text-gray-500 text-sm">
-                                No events found matching "{eventSearchQuery}"
-                              </div>
+                              <div className="px-4 py-6 text-center text-gray-500 text-sm">No events found matching "{eventSearchQuery}"</div>
                             )}
                           </div>
-                          
                           {eventSearchQuery.trim() && !filteredEvents.includes(eventSearchQuery.trim()) && (
                             <div className="p-2 border-t border-white/5 bg-[#141414]">
-                              <button 
-                                type="button" 
-                                onClick={() => selectEvent(eventSearchQuery.trim())} 
-                                className="w-full text-center px-4 py-2.5 text-sm text-[#4ade80] font-bold hover:bg-[#4ade80]/10 rounded-lg transition-colors truncate"
-                              >
-                                Use "{eventSearchQuery.trim()}"
-                              </button>
+                              <button type="button" onClick={() => selectEvent(eventSearchQuery.trim())} className="w-full text-center px-4 py-2.5 text-sm text-[#4ade80] font-bold hover:bg-[#4ade80]/10 rounded-lg transition-colors truncate">Use "{eventSearchQuery.trim()}"</button>
                             </div>
                           )}
                         </motion.div>
@@ -645,6 +636,7 @@ export default function UploadForm() {
                 {formErrors.eventName && <p className="text-red-500 text-xs mt-1">{formErrors.eventName}</p>}
               </div>
 
+              {/* BLOCK / ROW / SEAT */}
               <div className="grid grid-cols-3 gap-2 md:gap-3">
                 <div className="flex flex-col gap-1.5 md:gap-2">
                   <label className="text-gray-400 text-xs md:text-sm font-medium">Block</label>
@@ -672,9 +664,9 @@ export default function UploadForm() {
               <div className="flex flex-col gap-1.5 md:gap-2">
                 <div className="flex justify-between items-end mb-1">
                   <label className="text-gray-400 text-xs md:text-sm font-medium">Upload your views</label>
-                  <span className="text-[10px] md:text-xs text-gray-500">Max 2 Images (3MB ea) & 1 Video (15s, 7MB)</span>
+                  <span className="text-[10px] md:text-xs text-gray-500">Max 2 Images & 1 Video · 15s max · auto-compressed</span>
                 </div>
-                <input type="file" ref={fileInputRef} onChange={handleMediaUpload} accept="image/jpeg,image/png,video/mp4,video/quicktime" multiple className="hidden" />
+                <input type="file" ref={fileInputRef} onChange={handleMediaUpload} accept="image/jpeg,image/png,video/mp4,video/quicktime,video/webm" multiple className="hidden" />
 
                 {mediaPreviews.length > 0 && (
                   <div className="grid grid-cols-3 gap-2 mb-2">
@@ -700,7 +692,9 @@ export default function UploadForm() {
                       <UploadCloud className={`w-5 h-5 md:w-6 md:h-6 ${uploadError ? 'text-red-400' : 'text-gray-400 group-hover:text-[#4ade80]'} transition-colors`} />
                     </div>
                     <p className="text-white text-sm md:text-base font-medium">Click to upload or drag & drop</p>
-                    <p className="text-gray-500 text-[10px] md:text-xs mt-1 text-center">Add more media</p>
+                    <p className="text-gray-500 text-[10px] md:text-xs mt-1 text-center max-w-xs">
+                      Videos up to 15 seconds. Large files are automatically compressed — this may slightly reduce resolution.
+                    </p>
                   </div>
                 )}
 

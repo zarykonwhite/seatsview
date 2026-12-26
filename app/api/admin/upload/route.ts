@@ -29,8 +29,9 @@ function getS3Client(): S3Client {
   return cachedS3;
 }
 
-// Admin uploads: generous cap (safety guard only), no 15s duration cap, no rate limit.
-const MAX_ADMIN_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+// Netlify 6 MB request payload (base64 ≈ +30%) → 4 MB binary cap.
+// Admin banners are expected to be compressed client-side too (or under 4MB already).
+const MAX_ADMIN_FILE_SIZE = 4 * 1024 * 1024; // 4MB
 
 // Image + video magic-byte types we accept for banners.
 const ALLOWED_DETECTED = ['jpeg', 'png', 'webp', 'mp4', 'webm'] as const;
@@ -50,10 +51,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'No file provided in request' }, { status: 400 });
     }
 
-    // 2. Size safety guard
+    // 2. Size safety guard — Netlify function payload limit
     if (file.size > MAX_ADMIN_FILE_SIZE) {
       return NextResponse.json(
-        { success: false, error: 'File is too large. Maximum size is 50MB.' },
+        { success: false, error: 'File is too large. Maximum size is 4MB.' },
         { status: 400 }
       );
     }
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // 4. Reject mismatched MIME (client claims image but bytes are video, etc.)
+    // 4. Reject mismatched MIME
     const isDetectedImage = detected === 'jpeg' || detected === 'png' || detected === 'webp';
     const isDetectedVideo = detected === 'mp4' || detected === 'webm';
     const claimsImage = file.type.startsWith('image/');
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
       throw new Error('R2 storage is not configured (missing R2_BUCKET_NAME / R2_PUBLIC_URL).');
     }
 
-    // 5. Safe filename — random prefix + sanitized original name
+    // 5. Safe filename
     const safeOriginalName = file.name.replace(/\s/g, '_').replace(/[^a-zA-Z0-9._-]/g, '');
     const uniqueFileName = `admin-${crypto.randomBytes(16).toString('hex')}-${safeOriginalName}`;
 
