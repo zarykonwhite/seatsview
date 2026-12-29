@@ -290,9 +290,15 @@ export default function ConsentModal({ isOpen, onConsent }: ConsentModalProps) {
                       </button>
                     </div>
                     <div className="flex-1 overflow-y-auto p-4 md:p-6">
-                      <iframe
+                      {/* <iframe
                         src={TERMS_URL}
                         title="Terms and Privacy"
+                        className="w-full h-[60vh] bg-[#0f0f0f] rounded-lg border border-white/5"
+                      /> */}
+                      <iframe
+                        src="/terms?embed=1"
+                        title="Terms and Privacy"
+                        sandbox="allow-same-origin"
                         className="w-full h-[60vh] bg-[#0f0f0f] rounded-lg border border-white/5"
                       />
                     </div>

@@ -6,32 +6,43 @@ export const metadata = {
   description: 'SeatsView Terms of Service, Privacy Policy, Data Deletion and contact information.',
 };
 
-export default function LegalPage() {
+export default async function LegalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ embed?: string }>;
+}) {
+  const params = await searchParams;
+  const isEmbed = params?.embed === '1';
+
   return (
     <main className="min-h-screen bg-[#0f0f0f] pb-24">
-      <Header />
-      <div className="max-w-3xl mx-auto px-4 pt-10">
-        <h1 className="text-3xl font-bold text-white mb-2">Legal</h1>
-        <p className="text-gray-500 text-sm mb-6">
-          Terms of Service · Privacy Policy · Data Deletion
-        </p>
-        <p className="text-gray-500 text-sm mb-8">
-          Last updated: 25 December 2026
-        </p>
+      {!isEmbed && <Header />}
+      <div className={`max-w-3xl mx-auto px-4 ${isEmbed ? 'pt-4' : 'pt-10'}`}>
+        {!isEmbed && (
+          <>
+            <h1 className="text-3xl font-bold text-white mb-2">Legal</h1>
+            <p className="text-gray-500 text-sm mb-6">
+              Terms of Service · Privacy Policy · Data Deletion
+            </p>
+            <p className="text-gray-500 text-sm mb-8">
+              Last updated: 25 December 2026
+            </p>
 
-        {/* Quick navigation */}
-        <div className="bg-[#141414] border border-white/10 rounded-xl p-4 mb-8">
-          <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Jump to section</p>
-          <div className="flex flex-wrap gap-2 text-sm">
-            <a href="#terms" className="text-[#4ade80] hover:underline">Terms of Service</a>
-            <span className="text-gray-600">·</span>
-            <a href="#privacy" className="text-[#4ade80] hover:underline">Privacy Policy</a>
-            <span className="text-gray-600">·</span>
-            <a href="#data-deletion" className="text-[#4ade80] hover:underline">Data Deletion</a>
-            <span className="text-gray-600">·</span>
-            <a href="#contact" className="text-[#4ade80] hover:underline">Contact</a>
-          </div>
-        </div>
+            {/* Quick navigation */}
+            <div className="bg-[#141414] border border-white/10 rounded-xl p-4 mb-8">
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Jump to section</p>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <a href="#terms" className="text-[#4ade80] hover:underline">Terms of Service</a>
+                <span className="text-gray-600">·</span>
+                <a href="#privacy" className="text-[#4ade80] hover:underline">Privacy Policy</a>
+                <span className="text-gray-600">·</span>
+                <a href="#data-deletion" className="text-[#4ade80] hover:underline">Data Deletion</a>
+                <span className="text-gray-600">·</span>
+                <a href="#contact" className="text-[#4ade80] hover:underline">Contact</a>
+              </div>
+            </div>
+          </>
+        )}
 
         <div className="space-y-12 text-gray-300 text-sm leading-relaxed">
 
@@ -419,12 +430,14 @@ export default function LegalPage() {
             </p>
           </div>
 
-          {/* Footer */}
-          <div className="pt-6 border-t border-white/5 text-gray-500 text-xs">
-            <p>
-              <Link href="/" className="text-[#4ade80] hover:underline">← Back to Home</Link>
-            </p>
-          </div>
+          {/* Footer — hidden in embed mode */}
+          {!isEmbed && (
+            <div className="pt-6 border-t border-white/5 text-gray-500 text-xs">
+              <p>
+                <Link href="/" className="text-[#4ade80] hover:underline">← Back to Home</Link>
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </main>
