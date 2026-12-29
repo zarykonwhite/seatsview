@@ -27,8 +27,8 @@ export const metadata: Metadata = {
   publisher: "SeatsView",
   applicationName: "SeatsView",
   icons: {
-    icon: [{ url: "/images/branding/favicon.png", type: "image/png" }],
-    apple: [{ url: "/images/branding/favicon.png", type: "image/png" }],
+    icon: [{ url: "seatsview/public/images/branding/favicon.png", type: "image/png" }],
+    apple: [{ url: "seatsview/public/images/branding/favicon.png", type: "image/png" }],
     shortcut: "/images/branding/favicon.png",
   },
   openGraph: {
