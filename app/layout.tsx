@@ -27,13 +27,9 @@ export const metadata: Metadata = {
   publisher: "SeatsView",
   applicationName: "SeatsView",
   icons: {
-    icon: [
-      { url: "/images/branding/Uncle SV with hat.png", type: "image/png" },
-    ],
-    apple: [
-      { url: "/images/branding/Uncle SV with hat.png", type: "image/png" },
-    ],
-    shortcut: "/images/branding/Uncle SV with hat.png",
+    icon: [{ url: "/images/branding/favicon.png", type: "image/png" }],
+    apple: [{ url: "/images/branding/favicon.png", type: "image/png" }],
+    shortcut: "/images/branding/favicon.png",
   },
   openGraph: {
     type: "website",
@@ -45,7 +41,7 @@ export const metadata: Metadata = {
       "See the real view from every seat before you buy. Read honest seat reviews, photos and videos from real fans at stadiums, arenas and cinemas.",
     images: [
       {
-        url: "/images/branding/Uncle SV.png",
+        url: "/images/branding/logo.png",
         width: 1200,
         height: 630,
         alt: "SeatsView",
@@ -57,7 +53,7 @@ export const metadata: Metadata = {
     title: "SeatsView Real Seat Views and Reviews for Live Events",
     description:
       "See the real view from every seat before you buy. Read honest seat reviews, photos and videos from real fans.",
-    images: ["/images/branding/Uncle SV.png"],
+    images: ["/images/branding/logo.png"],
   },
   robots: {
     index: true,

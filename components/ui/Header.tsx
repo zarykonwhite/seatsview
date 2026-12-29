@@ -39,11 +39,11 @@ export default function Header() {
       <div className="max-w-7xl mx-auto px-4 lg:px-0 h-16 md:h-20 flex items-center justify-between gap-4 relative">
         <Link href="/" className="flex-shrink-0 flex items-center h-full pr-2 rounded-lg transition-all duration-300 hover:bg-white/5">
           <Image
-            src="/images/branding/Uncle SV.png"
+            src="/images/branding/logo.png"
             alt="SeatsView Logo"
-            width={400}
-            height={100}
-            className="h-7 md:h-8 w-auto object-contain"
+            width={900}
+            height={200}
+            className="h-10 md:h-12 w-auto object-contain"
             priority
           />
         </Link>
