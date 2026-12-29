@@ -43,7 +43,7 @@ export default function Header() {
             alt="SeatsView Logo"
             width={900}
             height={200}
-            className="h-30 md:h-35 w-auto object-contain"
+            className="h-27 md:h-33 w-auto object-contain"
             priority
           />
         </Link>
