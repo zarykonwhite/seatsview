@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+
+# Block admin and API routes from crawlers
+Disallow: /admin
+Disallow: /admin/
+Disallow: /api/
+Disallow: /profile
+Disallow: /add
+Disallow: /sign-in
+
+# Sitemap
+Sitemap: https://seatsview.com/sitemap.xml

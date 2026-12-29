@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useState, useEffect } from 'react'
@@ -40,7 +39,7 @@ export default function Header() {
       <div className="max-w-7xl mx-auto px-4 lg:px-0 h-16 md:h-20 flex items-center justify-between gap-4 relative">
         <Link href="/" className="flex-shrink-0 flex items-center h-full pr-2 rounded-lg transition-all duration-300 hover:bg-white/5">
           <Image
-            src="/images/branding/sestsviewlogo-888.png"
+            src="/images/branding/Uncle SV.png"
             alt="SeatsView Logo"
             width={400}
             height={100}
