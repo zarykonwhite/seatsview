@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import ConsentGate from "@/components/ui/ConsentGate";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -75,6 +76,7 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${inter.className} bg-[#0f0f0f] text-white`}>
         {children}
+        <ConsentGate />
       </body>
     </html>
   );
