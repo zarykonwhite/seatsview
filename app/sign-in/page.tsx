@@ -36,12 +36,12 @@ function SignInContent() {
   return (
     <div className="min-h-screen bg-[#0f0f0f] flex items-center justify-center px-4">
       <div className="w-full max-w-md">
-        <div className="flex justify-center mb-8">
+        <div className="flex justify-center mb-0">
           <Link href="/">
             <img
               src="/images/branding/logo.png"
               alt="SeatsView"
-              className="h-12 w-auto object-contain"
+              className="h-80 w-auto object-contain"
             />
           </Link>
         </div>
