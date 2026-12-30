@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useEffect } from 'react';
-import { BadgeCheck, Search, Star, Armchair, ChevronLeft, ChevronRight, Image as ImageIcon, Play } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { BadgeCheck, Search, Star, Armchair, ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import Link from 'next/link';
+import { useInView } from 'framer-motion';
 import StatBadge from '@/components/ui/StatBadge';
 
 const isVideoUrl = (url: string) => /\.(mp4|webm|ogg|mov|m4v)$/i.test(url);
 
-// Take ALL media from a review — images AND videos (highest priority first).
 const getReviewMedia = (review: any): string[] => {
   let urls: string[] = [];
   if (Array.isArray(review.mediaUrls) && review.mediaUrls.length > 0) {
@@ -20,31 +20,51 @@ const getReviewMedia = (review: any): string[] => {
 
 function MediaThumbnail({ media }: { media: string[] }) {
   const [index, setIndex] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const isInView = useInView(containerRef, { amount: 0.5 });
+
   useEffect(() => {
     if (media.length <= 1) return;
     const timer = setInterval(() => { setIndex((prev) => (prev + 1) % media.length); }, 3000);
     return () => clearInterval(timer);
   }, [media.length]);
 
+  const current = media[index];
+  const currentIsVideo = current && isVideoUrl(current);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !currentIsVideo) return;
+    if (isInView) v.play().catch(() => {});
+    else v.pause();
+  }, [isInView, currentIsVideo, current]);
+
   if (media.length === 0) {
     return <div className="w-full h-full flex items-center justify-center bg-[#1a1a1a]"><ImageIcon className="w-6 h-6 text-gray-600" /></div>;
   }
 
-  const current = media[index];
-  if (isVideoUrl(current)) {
+  if (currentIsVideo) {
     return (
-      <div className="relative w-full h-full">
-        <video src={current} muted playsInline preload="metadata" className="w-full h-full object-cover" />
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center">
-            <Play className="w-4 h-4 text-white fill-white" />
-          </div>
-        </div>
+      <div ref={containerRef} className="w-full h-full">
+        <video
+          ref={videoRef}
+          src={current}
+          muted
+          playsInline
+          loop
+          preload="metadata"
+          className="w-full h-full object-cover"
+        />
       </div>
     );
   }
 
-  return <img src={current} alt="Block View" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />;
+  return (
+    <div ref={containerRef} className="w-full h-full">
+      <img src={current} alt="Block View" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+    </div>
+  );
 }
 
 export default function VenuePageContent({ venue, reviews }: { venue: any, reviews: any[] }) {

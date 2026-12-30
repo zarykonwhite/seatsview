@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { BadgeCheck, Search, Star, Armchair, Image as ImageIcon, Play } from 'lucide-react';
+import { BadgeCheck, Search, Star, Armchair, Image as ImageIcon } from 'lucide-react';
+import { useInView } from 'framer-motion';
 import StatBadge from '@/components/ui/StatBadge';
 
 const VIDEO_REGEX = /\.(mp4|webm|ogg|mov|m4v)$/i;
@@ -10,6 +11,9 @@ const isVideo = (url: string) => VIDEO_REGEX.test(url);
 
 function RowThumbnail({ images }: { images?: string[] }) {
   const [index, setIndex] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const isInView = useInView(containerRef, { amount: 0.5 });
   const safeImages = images || [];
 
   useEffect(() => {
@@ -18,33 +22,45 @@ function RowThumbnail({ images }: { images?: string[] }) {
     return () => clearInterval(timer);
   }, [safeImages.length]);
 
+  const current = safeImages[index];
+  const currentIsVideo = current && isVideo(current);
+
+  // Autoplay when in view, pause when out of view
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !currentIsVideo) return;
+    if (isInView) {
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, [isInView, currentIsVideo, current]);
+
   if (safeImages.length === 0) {
     return <div className="w-full h-full flex items-center justify-center bg-[#1a1a1a]"><ImageIcon className="w-6 h-6 text-gray-600" /></div>;
   }
 
-  const current = safeImages[index];
-  const video = isVideo(current);
-
-  if (video) {
+  if (currentIsVideo) {
     return (
-      <div className="relative w-full h-full">
+      <div ref={containerRef} className="w-full h-full">
         <video
+          ref={videoRef}
           src={current}
           muted
           playsInline
+          loop
           preload="metadata"
           className="w-full h-full object-cover"
         />
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center">
-            <Play className="w-4 h-4 text-white fill-white" />
-          </div>
-        </div>
       </div>
     );
   }
 
-  return <img src={current} alt="Row View" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />;
+  return (
+    <div ref={containerRef} className="w-full h-full">
+      <img src={current} alt="Row View" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+    </div>
+  );
 }
 
 export default function BlockPageContent({ venue, block, slug, rowsData }: { venue: any, block: string, slug: string, rowsData: any[] }) {

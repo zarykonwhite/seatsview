@@ -1,12 +1,58 @@
 "use client";
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { BadgeCheck, Search, Star, Armchair, Image as ImageIcon, Play } from 'lucide-react';
+import { BadgeCheck, Search, Star, Armchair, Image as ImageIcon } from 'lucide-react';
+import { useInView } from 'framer-motion';
 import StatBadge from '@/components/ui/StatBadge';
 
 const VIDEO_REGEX = /\.(mp4|webm|ogg|mov|m4v)$/i;
 const isVideo = (url: string) => VIDEO_REGEX.test(url);
+
+function SeatThumbnail({ media }: { media: string | null }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const isInView = useInView(containerRef, { amount: 0.5 });
+
+  // Autoplay when in view, pause when out of view
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !media || !isVideo(media)) return;
+    if (isInView) v.play().catch(() => {});
+    else v.pause();
+  }, [isInView, media]);
+
+  if (!media) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center text-gray-600">
+        <ImageIcon className="w-6 h-6 mb-1" />
+        <span className="text-[10px] font-medium">No Image</span>
+      </div>
+    );
+  }
+
+  if (isVideo(media)) {
+    return (
+      <div ref={containerRef} className="w-full h-full">
+        <video
+          ref={videoRef}
+          src={media}
+          muted
+          playsInline
+          loop
+          preload="metadata"
+          className="w-full h-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div ref={containerRef} className="w-full h-full">
+      <img src={media} alt="Seat View" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+    </div>
+  );
+}
 
 export default function RowPageContent({ venue, block, row, slug, seatsData }: { venue: any, block: string, row: string, slug: string, seatsData: any[] }) {
   const [searchSeat, setSearchSeat] = useState('');
@@ -57,31 +103,7 @@ export default function RowPageContent({ venue, block, row, slug, seatsData }: {
 
             <div className="flex gap-4 h-28">
               <div className="w-[30%] h-full relative rounded-lg overflow-hidden flex-shrink-0 border border-white/10 bg-[#1a1a1a] flex items-center justify-center">
-                {seat.image ? (
-                  isVideo(seat.image) ? (
-                    <>
-                      <video
-                        src={seat.image}
-                        muted
-                        playsInline
-                        preload="metadata"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div className="w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center">
-                          <Play className="w-4 h-4 text-white fill-white" />
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <img src={seat.image} alt={`Seat ${seat.seatNumber}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                  )
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-gray-600">
-                    <ImageIcon className="w-6 h-6 mb-1" />
-                    <span className="text-[10px] font-medium">No Image</span>
-                  </div>
-                )}
+                <SeatThumbnail media={seat.image} />
               </div>
               <div className="flex-1 flex flex-col justify-center gap-1.5 overflow-hidden">
                 {seat.topReviews.map((review: any, idx: number) => (
