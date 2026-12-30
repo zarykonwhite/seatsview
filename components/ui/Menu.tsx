@@ -6,7 +6,8 @@ import { MoreVertical, X, LogOut, LogIn, PlusCircle } from 'lucide-react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createClient } from '@/lib/supabase/client';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { buildAddPrefillLink } from '@/lib/prefill';
 
 export default function Menu() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -16,6 +17,7 @@ export default function Menu() {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const supabase = createClient();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     setMounted(true);
@@ -62,6 +64,8 @@ export default function Menu() {
     { name: 'Contact', path: '/contact' },
     { name: 'Legal', path: '/terms' },
   ];
+
+  const addPrefillHref = buildAddPrefillLink(pathname);
 
   const handleSignOut = async () => {
     setIsMenuOpen(false);
@@ -111,9 +115,9 @@ export default function Menu() {
                 </Link>
               ))}
 
-              {/* Add Review — hero button */}
+              {/* Add Review — hero button (with prefill) */}
               <Link
-                href="/add"
+                href={addPrefillHref}
                 onClick={() => setIsMenuOpen(false)}
                 className="mx-3 mt-2 mb-1 flex items-center justify-center gap-2 bg-[#4ade80] text-black text-sm font-bold py-2.5 rounded-xl hover:bg-green-400 transition-all shadow-[0_0_20px_rgba(74,222,128,0.35)] hover:shadow-[0_0_28px_rgba(74,222,128,0.55)]"
               >
@@ -173,9 +177,9 @@ export default function Menu() {
                 </Link>
               ))}
 
-              {/* Add Review — hero button */}
+              {/* Add Review — hero button (with prefill) */}
               <Link
-                href="/add"
+                href={addPrefillHref}
                 onClick={() => setIsMenuOpen(false)}
                 className="mx-4 mt-3 mb-2 flex items-center justify-center gap-2 bg-[#4ade80] text-black text-base font-bold py-3 rounded-xl hover:bg-green-400 transition-all shadow-[0_0_20px_rgba(74,222,128,0.35)] hover:shadow-[0_0_28px_rgba(74,222,128,0.55)]"
               >

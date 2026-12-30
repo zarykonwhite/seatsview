@@ -36,7 +36,7 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-50 bg-[#0f0f0f] border-b border-white/5">
-      <div className="max-w-7xl mx-auto px-4 lg:px-0 h-16 md:h-20 flex items-center justify-between gap-4 relative">
+      <div className="max-w-7xl mx-auto px-4 lg:px-0 pt-2 h-16 md:h-20 flex items-center justify-between gap-4 relative">
         <Link href="/" className="flex-shrink-0 flex items-center h-full pr-2 rounded-lg transition-all duration-300 hover:bg-white/5">
           <Image
             src="/images/branding/logo.png"
