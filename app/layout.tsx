@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import ConsentGate from "@/components/ui/ConsentGate";
-
+import { GoogleAnalytics } from '@next/third-parties/google'
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
@@ -77,6 +77,7 @@ export default function RootLayout({
       <body className={`${inter.className} bg-[#0f0f0f] text-white`}>
         {children}
         <ConsentGate />
+        <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID!} />
       </body>
     </html>
   );
