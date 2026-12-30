@@ -39,7 +39,7 @@ function SignInContent() {
         <div className="flex justify-center mb-0">
           <Link href="/">
             <img
-              src="/images/branding/logo.png"
+              src="/images/branding/uncle chad logo.png"
               alt="SeatsView"
               className="h-60 w-auto object-contain"
             />

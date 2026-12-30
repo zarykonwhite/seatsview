@@ -39,7 +39,7 @@ export default function Header() {
       <div className="max-w-7xl mx-auto px-4 lg:px-0 pt-2 h-16 md:h-20 flex items-center justify-between gap-4 relative">
         <Link href="/" className="flex-shrink-0 flex items-center h-full pr-2 rounded-lg transition-all duration-300 hover:bg-white/5">
           <Image
-            src="/images/branding/logo.png"
+            src="/images/branding/uncle chad logo.png"
             alt="SeatsView Logo"
             width={900}
             height={200}
