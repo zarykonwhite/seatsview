@@ -1,11 +1,14 @@
 import Header from '@/components/ui/Header';
 import connectToDatabase from '@/lib/mongodb';
 import Venue from '@/models/Venue';
-import Review from '@/models/Review'; 
+import Review from '@/models/Review';
 import BlockPageContent from '@/components/venue/BlockPageContent';
 import CreatePostButton from '@/components/ui/CreatePostButton';
 
 export const dynamic = 'force-dynamic';
+
+const VIDEO_REGEX = /\.(mp4|webm|ogg|mov|m4v)$/i;
+const isVideo = (url: string) => VIDEO_REGEX.test(url);
 
 export default async function BlockPage({ params }: { params: Promise<{ slug: string, block: string }> }) {
   const resolvedParams = await params;
@@ -14,7 +17,7 @@ export default async function BlockPage({ params }: { params: Promise<{ slug: st
   await connectToDatabase();
 
   const venueData = await Venue.findOne({ slug }).lean();
-  
+
   if (!venueData) {
     return (
       <main className="min-h-screen bg-[#0f0f0f] pb-24">
@@ -36,7 +39,7 @@ export default async function BlockPage({ params }: { params: Promise<{ slug: st
   }).lean();
 
   const rowsMap: { [key: string]: any } = {};
-  
+
   reviews.forEach((review: any) => {
     const rowNumber = review.row || 'Unknown';
     if (!rowsMap[rowNumber]) {
@@ -60,6 +63,9 @@ export default async function BlockPage({ params }: { params: Promise<{ slug: st
       username: r.username || 'Anonymous'
     }));
 
+    // Collect media from all reviews in this row, highest-liked first.
+    // Includes both images AND videos — the client renders both (video
+    // gets a play-icon overlay). Field kept as `images` for compatibility.
     const images: string[] = [];
     sortedRowReviews.forEach((r: any) => {
       let urls: string[] = [];
@@ -69,8 +75,9 @@ export default async function BlockPage({ params }: { params: Promise<{ slug: st
         urls = [r.mediaUrl];
       }
       urls.forEach((url: string) => {
-        const isVideo = /\.(mp4|webm|ogg|mov|m4v)$/i.test(url);
-        if (url && url.trim() !== '' && !isVideo) images.push(url);
+        if (url && url.trim() !== '') {
+          images.push(url);
+        }
       });
     });
 

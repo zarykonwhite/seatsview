@@ -7,6 +7,9 @@ import CreatePostButton from '@/components/ui/CreatePostButton';
 
 export const dynamic = 'force-dynamic';
 
+const VIDEO_REGEX = /\.(mp4|webm|ogg|mov|m4v)$/i;
+const isVideo = (url: string) => VIDEO_REGEX.test(url);
+
 export default async function RowPage({ params }: { params: Promise<{ slug: string, block: string, row: string }> }) {
   const resolvedParams = await params;
   const { slug, block, row } = resolvedParams;
@@ -14,7 +17,7 @@ export default async function RowPage({ params }: { params: Promise<{ slug: stri
   await connectToDatabase();
 
   const venueData = await Venue.findOne({ slug }).lean();
-  
+
   if (!venueData) {
     return (
       <main className="min-h-screen bg-[#0f0f0f] pb-24">
@@ -37,19 +40,20 @@ export default async function RowPage({ params }: { params: Promise<{ slug: stri
   }).lean();
 
   const seatsMap: { [key: string]: any } = {};
-  
+
   reviews.forEach((review: any) => {
     const seatNumber = review.seat || 'Unknown';
     if (!seatsMap[seatNumber]) {
       seatsMap[seatNumber] = { seatNumber, reviews: [], totalRating: 0, likes: 0, image: null };
     }
-    
+
     seatsMap[seatNumber].reviews.push({ username: review.username || 'Anonymous', text: review.reviewText });
 
+    // Seat thumbnail: take the first media URL of this review — image OR video.
+    // (Previously skipped videos, so a video-only seat had no thumbnail.)
     if (review.mediaUrls && review.mediaUrls.length > 0) {
-      const isVideo = (url: string) => /\.(mp4|webm|ogg|mov|m4v)$/i.test(url);
-      const firstImage = review.mediaUrls.find((url: string) => !isVideo(url));
-      if (firstImage) seatsMap[seatNumber].image = firstImage;
+      const firstMedia = review.mediaUrls.find((url: string) => url && url.trim() !== '');
+      if (firstMedia) seatsMap[seatNumber].image = firstMedia;
     }
 
     seatsMap[seatNumber].totalRating += review.rating;

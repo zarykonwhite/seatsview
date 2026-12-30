@@ -1,10 +1,12 @@
-
 "use client";
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { BadgeCheck, Search, Star, Armchair, Image as ImageIcon } from 'lucide-react';
-import StatBadge from '@/components/ui/StatBadge'; // 🚨 Import
+import { BadgeCheck, Search, Star, Armchair, Image as ImageIcon, Play } from 'lucide-react';
+import StatBadge from '@/components/ui/StatBadge';
+
+const VIDEO_REGEX = /\.(mp4|webm|ogg|mov|m4v)$/i;
+const isVideo = (url: string) => VIDEO_REGEX.test(url);
 
 export default function RowPageContent({ venue, block, row, slug, seatsData }: { venue: any, block: string, row: string, slug: string, seatsData: any[] }) {
   const [searchSeat, setSearchSeat] = useState('');
@@ -12,7 +14,7 @@ export default function RowPageContent({ venue, block, row, slug, seatsData }: {
 
   return (
     <div className="max-w-4xl mx-auto px-4 pt-6">
-      
+
       <div className="flex justify-between items-center mb-4 px-1">
         <div>
           <div className="flex items-center gap-2">
@@ -22,7 +24,7 @@ export default function RowPageContent({ venue, block, row, slug, seatsData }: {
           <p className="text-gray-400 text-sm mt-1">{venue.location}</p>
           <h2 className="text-lg font-bold text-[#4ade80] mt-2">Block {block} • Row {row}</h2>
         </div>
-        
+
         <div className="flex items-center gap-1.5 bg-[#1a1a1a] px-3 py-1.5 rounded-lg border border-white/10">
           <Armchair className="w-4 h-4 text-[#4ade80]" />
           <span className="text-white text-sm font-bold">{venue.capacity ? venue.capacity.toLocaleString() : 'N/A'}</span>
@@ -42,14 +44,13 @@ export default function RowPageContent({ venue, block, row, slug, seatsData }: {
           <Link href={`/venue/${slug}/block/${block}/row/${row}/seat/${seat.seatNumber}`} key={seat.seatNumber} className="block bg-[#141414] rounded-2xl p-4 border border-white/5 hover:border-[#4ade80]/50 hover:shadow-[0_0_20px_rgba(74,222,128,0.1)] transition-all group cursor-pointer">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg font-bold text-white group-hover:text-[#4ade80] transition-colors">{seat.seatNumber}</h3>
-              
+
               <div className="flex items-center gap-4">
                 <div className="flex items-center gap-1">
                   {[...Array(5)].map((_, i) => (
                     <Star key={i} className={`w-4 h-4 ${i < Math.floor(seat.rating) ? 'text-[#4ade80] fill-[#4ade80]' : 'text-gray-600'}`} />
                   ))}
                 </div>
-                {/* 🚨 USE STATBADGE HERE 🚨 */}
                 <StatBadge count={seat.likes} />
               </div>
             </div>
@@ -57,7 +58,24 @@ export default function RowPageContent({ venue, block, row, slug, seatsData }: {
             <div className="flex gap-4 h-28">
               <div className="w-[30%] h-full relative rounded-lg overflow-hidden flex-shrink-0 border border-white/10 bg-[#1a1a1a] flex items-center justify-center">
                 {seat.image ? (
-                  <img src={seat.image} alt={`Seat ${seat.seatNumber}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  isVideo(seat.image) ? (
+                    <>
+                      <video
+                        src={seat.image}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center">
+                          <Play className="w-4 h-4 text-white fill-white" />
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <img src={seat.image} alt={`Seat ${seat.seatNumber}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  )
                 ) : (
                   <div className="flex flex-col items-center justify-center text-gray-600">
                     <ImageIcon className="w-6 h-6 mb-1" />

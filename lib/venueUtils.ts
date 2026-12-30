@@ -12,7 +12,6 @@ export async function getVenuesWithStats(venues: any[]) {
   const venueNames = venues.map((v: any) => v.name).filter(Boolean);
 
   // ─── 1. Review stats via ONE aggregation (#37) ────────────────────────────
-  // Only approved, non-deleted reviews count toward the public stats.
   const reviewStats = await Review.aggregate([
     {
       $match: {
@@ -80,7 +79,10 @@ export async function getVenuesWithStats(venues: any[]) {
     const s = statsByName[venue.name] || { realReviewCount: 0, realLikes: 0, totalRating: 0 };
     const realRating = s.realReviewCount > 0 ? s.totalRating / s.realReviewCount : 0;
 
-    // Media selection (highest-liked images first, else highest-liked video)
+    // Media selection: take the highest-liked review that has ANY media
+    // (image or video). Show all of its media — images and/or video.
+    // Previously: images always won over videos; that hid video reviews
+    // whenever any image existed on the venue.
     let displayMedia: { type: 'image' | 'video'; url: string }[] = [];
     const mediaCandidates = mediaByVenue[venue.name] || [];
 
@@ -92,21 +94,17 @@ export async function getVenuesWithStats(venues: any[]) {
         return new Date(b.createdAt || b.updatedAt || 0).getTime() - new Date(a.createdAt || a.updatedAt || 0).getTime();
       });
 
-      const highestLikedWithImages = sorted.find(r =>
-        r.mediaUrls?.some((url: string) => url && !isVideo(url))
+      // First review that has any usable media (image or video) — highest-liked wins.
+      const topReview = sorted.find(r =>
+        Array.isArray(r.mediaUrls) && r.mediaUrls.some((url: string) => url && url.trim() !== '')
       );
 
-      if (highestLikedWithImages) {
-        const images = highestLikedWithImages.mediaUrls.filter((url: string) => url && !isVideo(url));
-        displayMedia = images.map((url: string) => ({ type: 'image', url }));
-      } else {
-        const highestLikedWithVideos = sorted.find(r =>
-          r.mediaUrls?.some((url: string) => url && isVideo(url))
-        );
-        if (highestLikedWithVideos) {
-          const video = highestLikedWithVideos.mediaUrls.find((url: string) => url && isVideo(url));
-          if (video) displayMedia = [{ type: 'video', url: video }];
-        }
+      if (topReview) {
+        const urls = topReview.mediaUrls.filter((url: string) => url && url.trim() !== '');
+        displayMedia = urls.map((url: string) => ({
+          type: isVideo(url) ? 'video' : 'image',
+          url,
+        }));
       }
     }
 
