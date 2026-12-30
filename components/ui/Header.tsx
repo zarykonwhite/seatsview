@@ -72,7 +72,7 @@ export default function Header() {
               </button>
             </div>
           ) : (
-            <Link href="/sign-in" className="bg-[#4ade80] text-black font-bold text-sm px-4 py-2 rounded-xl hover:bg-green-400 transition-colors">
+            <Link href="/sign-in" className="bg-[#4ade80] text-black font-bold text-sm px-4 py-2 rounded-xl hover:bg-green-400 transition-colors max-[361px]:text-xs max-[361px]:px-3 max-[361px]:py-1.5">
               Sign In
             </Link>
           )}
