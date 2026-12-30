@@ -680,7 +680,15 @@ export default function UploadForm() {
                         ) : (
                           <img src={preview} alt={`Preview ${index}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                         )}
-                        <button type="button" onClick={(e) => { e.stopPropagation(); removeMedia(index); }} className="absolute top-1 right-1 p-1 bg-black/60 rounded-full hover:bg-red-500 transition-colors text-white opacity-0 group-hover:opacity-100 z-10"><X className="w-3 h-3" /></button>
+                        {/* X button — always visible now (mobile has no hover) */}
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); removeMedia(index); }}
+                          className="absolute top-1 right-1 p-1.5 bg-black/70 rounded-full hover:bg-red-500 active:bg-red-500 transition-colors text-white z-10 touch-manipulation"
+                          aria-label="Remove media"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     ))}
                   </div>

@@ -2,16 +2,18 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Scissors, X, Play, Pause, Check } from 'lucide-react';
+import { Scissors, X, Play, Pause, Check, GripVertical } from 'lucide-react';
 
 interface VideoTrimmerModalProps {
   isOpen: boolean;
   file: File | null;
   durationSec: number;
-  maxDurationSec?: number; // default 15
+  maxDurationSec?: number;
   onConfirm: (startSec: number, endSec: number) => void;
   onCancel: () => void;
 }
+
+type DragKind = 'start' | 'end' | 'window' | 'playhead';
 
 export default function VideoTrimmerModal({
   isOpen,
@@ -31,7 +33,16 @@ export default function VideoTrimmerModal({
   const timelineRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
 
-  // Create object URL for the file when modal opens
+  // Drag state — pointer events, works for mouse + touch, no lag.
+  const dragRef = useRef<{
+    kind: DragKind;
+    pointerId: number;
+    startTime: number; // initial start when drag began
+    endTime: number;   // initial end when drag began
+    pointerStartSec: number; // time at pointerdown (for window drag offset)
+  } | null>(null);
+
+  // ─── Preview URL ────────────────────────────────────────────────────────
   useEffect(() => {
     if (!isOpen || !file) {
       setPreviewUrl(null);
@@ -42,15 +53,17 @@ export default function VideoTrimmerModal({
     return () => URL.revokeObjectURL(url);
   }, [isOpen, file]);
 
-  // Reset ranges when duration changes
+  // ─── Reset range on open ────────────────────────────────────────────────
   useEffect(() => {
     if (isOpen && durationSec > 0) {
       setStart(0);
       setEnd(Math.min(maxDurationSec, durationSec));
+      setCurrentTime(0);
+      setIsPlaying(false);
     }
   }, [isOpen, durationSec, maxDurationSec]);
 
-  // Animate playhead
+  // ─── Playhead animation ─────────────────────────────────────────────────
   const tick = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -61,17 +74,12 @@ export default function VideoTrimmerModal({
       setIsPlaying(false);
       return;
     }
-    if (isPlaying) {
-      rafRef.current = requestAnimationFrame(tick);
-    }
+    if (isPlaying) rafRef.current = requestAnimationFrame(tick);
   }, [end, start, isPlaying]);
 
   useEffect(() => {
-    if (isPlaying) {
-      rafRef.current = requestAnimationFrame(tick);
-    } else if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-    }
+    if (isPlaying) rafRef.current = requestAnimationFrame(tick);
+    else if (rafRef.current) cancelAnimationFrame(rafRef.current);
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
@@ -84,72 +92,105 @@ export default function VideoTrimmerModal({
       v.pause();
       setIsPlaying(false);
     } else {
-      if (v.currentTime < start || v.currentTime >= end) {
-        v.currentTime = start;
-      }
+      if (v.currentTime < start || v.currentTime >= end) v.currentTime = start;
       v.play().then(() => setIsPlaying(true)).catch(() => {});
     }
   };
 
-  // Convert mouse/touch X to seconds
-  const xToTime = (clientX: number): number => {
-    const el = timelineRef.current;
-    if (!el) return 0;
-    const rect = el.getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return pct * durationSec;
-  };
-
-  // Drag state
-  const dragging = useRef<'start' | 'end' | 'playhead' | null>(null);
-
-  const startDrag = (kind: 'start' | 'end' | 'playhead', e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
-    dragging.current = kind;
-  };
-
-  const onMove = useCallback(
-    (clientX: number) => {
-      if (!dragging.current) return;
-      const t = xToTime(clientX);
-      if (dragging.current === 'start') {
-        const newStart = Math.max(0, Math.min(t, end - 0.5, durationSec - 0.5));
-        const clampedStart = Math.max(0, Math.min(newStart, durationSec - 1));
-        const cappedEnd = Math.min(end, clampedStart + maxDurationSec);
-        setStart(clampedStart);
-        setEnd(cappedEnd);
-      } else if (dragging.current === 'end') {
-        const newEnd = Math.min(durationSec, Math.max(t, start + 0.5));
-        setEnd(Math.min(newEnd, start + maxDurationSec));
-      } else if (dragging.current === 'playhead') {
-        const v = videoRef.current;
-        if (v) v.currentTime = Math.max(start, Math.min(end, t));
-      }
+  // ─── X → seconds ────────────────────────────────────────────────────────
+  const xToTime = useCallback(
+    (clientX: number): number => {
+      const el = timelineRef.current;
+      if (!el) return 0;
+      const rect = el.getBoundingClientRect();
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      return pct * durationSec;
     },
-    [durationSec, maxDurationSec, start, end]
+    [durationSec]
   );
 
-  useEffect(() => {
-    const onMouseMove = (e: MouseEvent) => onMove(e.clientX);
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches[0]) onMove(e.touches[0].clientX);
-    };
-    const onUp = () => {
-      dragging.current = null;
-    };
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('touchmove', onTouchMove, { passive: false });
-    document.addEventListener('mouseup', onUp);
-    document.addEventListener('touchend', onUp);
-    return () => {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('touchmove', onTouchMove);
-      document.removeEventListener('mouseup', onUp);
-      document.removeEventListener('touchend', onUp);
-    };
-  }, [onMove]);
+  // ─── Pointer down (attaches to handles + window) ─────────────────────────
+  const onPointerDown =
+    (kind: DragKind) => (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
 
-  // Keyboard: Escape closes
+      // Capture pointer on the timeline so events keep coming even if finger
+      // drifts off the handle.
+      timelineRef.current?.setPointerCapture?.(e.pointerId);
+
+      dragRef.current = {
+        kind,
+        pointerId: e.pointerId,
+        startTime: start,
+        endTime: end,
+        pointerStartSec: xToTime(e.clientX),
+      };
+
+      if (kind === 'playhead') {
+        const v = videoRef.current;
+        const t = Math.max(start, Math.min(end, xToTime(e.clientX)));
+        if (v) v.currentTime = t;
+        setCurrentTime(t);
+      }
+    };
+
+  // ─── Pointer move (global on the timeline) ───────────────────────────────
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    e.preventDefault();
+
+    const t = xToTime(e.clientX);
+
+    if (d.kind === 'start') {
+      // Move start; end stays, but if window > maxDurationSec, pull end down.
+      let newStart = Math.max(0, Math.min(t, d.endTime - 0.5));
+      if (d.endTime - newStart > maxDurationSec) {
+        newStart = Math.max(0, d.endTime - maxDurationSec);
+      }
+      setStart(newStart);
+      const v = videoRef.current;
+      if (v) v.currentTime = newStart;
+      setCurrentTime(newStart);
+    } else if (d.kind === 'end') {
+      // Move end; keep at least 0.5s wide, no more than maxDurationSec.
+      let newEnd = Math.max(d.startTime + 0.5, Math.min(t, durationSec));
+      if (newEnd - d.startTime > maxDurationSec) {
+        newEnd = d.startTime + maxDurationSec;
+      }
+      setEnd(newEnd);
+      const v = videoRef.current;
+      if (v) v.currentTime = newEnd;
+      setCurrentTime(newEnd);
+    } else if (d.kind === 'window') {
+      // Slide whole window by the delta from pointer start.
+      const winLen = d.endTime - d.startTime;
+      let newStart = d.startTime + (t - d.pointerStartSec);
+      newStart = Math.max(0, Math.min(newStart, durationSec - winLen));
+      const newEnd = newStart + winLen;
+      setStart(newStart);
+      setEnd(newEnd);
+      const v = videoRef.current;
+      if (v) v.currentTime = newStart;
+      setCurrentTime(newStart);
+    } else if (d.kind === 'playhead') {
+      const v = videoRef.current;
+      const ct = Math.max(start, Math.min(end, t));
+      if (v) v.currentTime = ct;
+      setCurrentTime(ct);
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (d && d.pointerId === e.pointerId) {
+      timelineRef.current?.releasePointerCapture?.(e.pointerId);
+      dragRef.current = null;
+    }
+  };
+
+  // ─── Escape closes ───────────────────────────────────────────────────────
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -169,6 +210,7 @@ export default function VideoTrimmerModal({
   const startPct = (start / durationSec) * 100;
   const endPct = (end / durationSec) * 100;
   const playheadPct = (currentTime / durationSec) * 100;
+  const windowWidthPct = endPct - startPct;
 
   return (
     <AnimatePresence>
@@ -185,7 +227,7 @@ export default function VideoTrimmerModal({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[95%] max-w-lg bg-[#141414] border border-white/10 rounded-2xl p-5 z-[501] shadow-2xl"
+            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[95%] max-w-lg bg-[#141414] border border-white/10 rounded-2xl p-5 z-[501] shadow-2xl select-none"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -194,7 +236,11 @@ export default function VideoTrimmerModal({
                 <Scissors className="w-5 h-5 text-[#4ade80]" />
                 <h3 className="text-white font-bold text-lg">Trim your video</h3>
               </div>
-              <button onClick={onCancel} className="p-1.5 text-gray-400 hover:text-white" aria-label="Close">
+              <button
+                onClick={onCancel}
+                className="p-1.5 text-gray-400 hover:text-white"
+                aria-label="Close"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -219,7 +265,6 @@ export default function VideoTrimmerModal({
                   }}
                 />
               )}
-              {/* Play button overlay */}
               <button
                 onClick={togglePlay}
                 className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/50 transition-colors"
@@ -239,35 +284,45 @@ export default function VideoTrimmerModal({
             <div className="mb-4">
               <div
                 ref={timelineRef}
-                className="relative h-12 bg-[#0f0f0f] rounded-lg border border-white/10 select-none cursor-pointer"
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                className="relative h-14 bg-[#0f0f0f] rounded-lg border border-white/10 touch-none select-none overflow-visible"
               >
-                {/* Selected region */}
-                <div
-                  className="absolute top-0 bottom-0 bg-[#4ade80]/20 border-l-2 border-r-2 border-[#4ade80]"
-                  style={{ left: `${startPct}%`, width: `${endPct - startPct}%` }}
-                />
+                {/* Track background */}
+                <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 bg-white/5 rounded-full" />
 
-                {/* Start handle */}
+                {/* Selection window — draggable middle (GripVertical icon) */}
                 <div
-                  onMouseDown={(e) => startDrag('start', e)}
-                  onTouchStart={(e) => startDrag('start', e)}
-                  className="absolute top-0 bottom-0 w-2 bg-[#4ade80] cursor-ew-resize rounded-l"
-                  style={{ left: `calc(${startPct}% - 4px)` }}
-                />
+                  onPointerDown={onPointerDown('window')}
+                  className="absolute top-0 bottom-0 bg-[#4ade80]/25 border-y border-[#4ade80] cursor-grab active:cursor-grabbing touch-none flex items-center justify-center"
+                  style={{ left: `${startPct}%`, width: `${windowWidthPct}%` }}
+                >
+                  <GripVertical className="w-4 h-4 text-[#4ade80] opacity-70 pointer-events-none" />
+                </div>
 
-                {/* End handle */}
+                {/* Left handle — 28px invisible tap zone (w-7) around 2px visible bar */}
                 <div
-                  onMouseDown={(e) => startDrag('end', e)}
-                  onTouchStart={(e) => startDrag('end', e)}
-                  className="absolute top-0 bottom-0 w-2 bg-[#4ade80] cursor-ew-resize rounded-r"
-                  style={{ left: `calc(${endPct}% - 4px)` }}
-                />
+                  onPointerDown={onPointerDown('start')}
+                  className="absolute top-0 bottom-0 w-7 -ml-3.5 z-20 cursor-ew-resize touch-none flex items-center justify-center"
+                  style={{ left: `${startPct}%` }}
+                >
+                  <div className="w-2 h-full bg-[#4ade80] rounded-l" />
+                </div>
 
-                {/* Playhead */}
+                {/* Right handle */}
                 <div
-                  onMouseDown={(e) => startDrag('playhead', e)}
-                  onTouchStart={(e) => startDrag('playhead', e)}
-                  className="absolute top-0 bottom-0 w-0.5 bg-white cursor-grab shadow"
+                  onPointerDown={onPointerDown('end')}
+                  className="absolute top-0 bottom-0 w-7 -ml-3.5 z-20 cursor-ew-resize touch-none flex items-center justify-center"
+                  style={{ left: `${endPct}%` }}
+                >
+                  <div className="w-2 h-full bg-[#4ade80] rounded-r" />
+                </div>
+
+                {/* Playhead — click anywhere on bar to jump + drag to scrub */}
+                <div
+                  onPointerDown={onPointerDown('playhead')}
+                  className="absolute top-0 bottom-0 w-0.5 bg-white shadow z-10 cursor-ew-resize touch-none"
                   style={{ left: `${playheadPct}%` }}
                 />
               </div>
@@ -291,7 +346,13 @@ export default function VideoTrimmerModal({
               </div>
               <div>
                 <span className="text-gray-500">Selected:</span>{' '}
-                <span className={`font-bold ${selectionDuration > maxDurationSec + 0.05 ? 'text-red-400' : 'text-[#4ade80]'}`}>
+                <span
+                  className={`font-bold ${
+                    selectionDuration > maxDurationSec + 0.05
+                      ? 'text-red-400'
+                      : 'text-[#4ade80]'
+                  }`}
+                >
                   {selectionDuration.toFixed(1)}s
                 </span>
               </div>
@@ -313,7 +374,7 @@ export default function VideoTrimmerModal({
                 className="flex-1 py-2.5 rounded-xl bg-[#4ade80] text-black font-bold text-sm hover:bg-green-400 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <Check className="w-4 h-4" />
-                Trim & continue
+                Trim &amp; continue
               </button>
             </div>
           </motion.div>

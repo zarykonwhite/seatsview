@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect } from 'react';
-import { 
-  Star, MessageSquare, Share2, 
+import {
+  Star, MessageSquare, Share2,
   Image as ImageIcon, X, MoreVertical, Trash2, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { useInView, motion, AnimatePresence } from 'framer-motion';
@@ -344,7 +344,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
           <motion.div
             ref={lightboxRef}
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[999] bg-black flex items-center justify-center p-0 md:p-4 overflow-hidden"
+            className="fixed inset-0 z-[999] bg-black min-h-[100dvh] h-[100dvh] flex items-center justify-center p-0 md:p-4 overflow-hidden"
             onWheel={handleWheel}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
@@ -363,7 +363,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
             </button>
 
             <div
-              className="relative w-full h-full flex items-center justify-center overflow-hidden"
+              className="relative w-full h-full min-h-[100dvh] flex items-center justify-center overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               {isVideo ? (
