@@ -41,7 +41,7 @@ function SignInContent() {
             <img
               src="/images/branding/logo.png"
               alt="SeatsView"
-              className="h-80 w-auto object-contain"
+              className="h-60 w-auto object-contain"
             />
           </Link>
         </div>
