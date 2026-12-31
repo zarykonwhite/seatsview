@@ -33,6 +33,13 @@ function validateSuperHeroBanners(data: any): string | null {
     if (b.highlights.length > 4) return 'Maximum 4 highlight images per banner';
     if (b.heading !== undefined && !isString(b.heading)) return 'heading must be a string';
     if (b.subtitle !== undefined && !isString(b.subtitle)) return 'subtitle must be a string';
+    if (b.dates !== undefined && !isString(b.dates)) return 'dates must be a string';
+    if (b.buttonLabel !== undefined && !isString(b.buttonLabel)) return 'buttonLabel must be a string';
+    if (b.buttonLink !== undefined && !isString(b.buttonLink)) return 'buttonLink must be a string';
+    // If a button label is given, require a link too (so the button actually works)
+    if (isNonEmptyString(b.buttonLabel) && !isNonEmptyString(b.buttonLink)) {
+      return 'buttonLink is required when buttonLabel is set';
+    }
   }
   return null;
 }

@@ -11,13 +11,13 @@ const DEFAULT_VENUE_IMAGE =
 export async function GET() {
   try {
     await connectToDatabase();
-    
+
     // 1. Fetch all venues
     const venues = await Venue.find({}).lean();
 
     // 2. Fetch all reviews to extract unique events per venue
     const reviews = await Review.find({}).select('venueId eventName').lean();
-    
+
     // Group unique events by venueId (which stores the venue name)
     const eventsMap: { [key: string]: Set<string> } = {};
     reviews.forEach((r: any) => {
@@ -60,9 +60,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Venue name and location are required.' }, { status: 400 });
     }
 
+    // Normalize capacity: accept number OR numeric string, reject NaN/negative
+    const capacityInput =
+      typeof body.capacity === 'number'
+        ? body.capacity
+        : typeof body.capacity === 'string'
+        ? parseInt(body.capacity, 10)
+        : 0;
+    const capacity = isFinite(capacityInput) && capacityInput > 0 ? capacityInput : 0;
+
     // Return existing venue if the name already exists
     const existingVenue = await Venue.findOne({ name: body.name });
     if (existingVenue) {
+      // If the existing venue has no capacity yet and the caller provided one,
+      // fill it in. (Prevents the "capacity not saving" bug where an earlier
+      // creation with capacity 0 blocks all future updates.)
+      if (capacity > 0 && (!existingVenue.capacity || existingVenue.capacity === 0)) {
+        existingVenue.capacity = capacity;
+        await existingVenue.save();
+      }
       return NextResponse.json({ success: true, data: existingVenue, message: 'Venue already exists.' });
     }
 
@@ -96,7 +112,7 @@ export async function POST(request: Request) {
         name: body.name,
         slug,
         location: body.location || 'Location TBD',
-        capacity: typeof body.capacity === 'number' && body.capacity > 0 ? body.capacity : 0,
+        capacity,
         sportType,
         imageUrl,
         views: 0,

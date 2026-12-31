@@ -35,16 +35,18 @@ export default async function Home() {
         subtitle: banner.subtitle || '',
         eventName: banner.eventName,
         venueId: banner.venueName,
-        dates: '',                       // not stored on banner — optional
+        dates: banner.dates || '',                // event dates from banner
         mediaUrl: banner.mediaUrl,
         highlights: banner.highlights || [],
+        buttonLabel: banner.buttonLabel || '',    // optional CTA on media
+        buttonLink: banner.buttonLink || '',      // optional CTA link
         venueData: linkedVenue || null,
       };
     });
   } else {
     enrichedEvents = upcomingEvents.map((event) => {
       const linkedVenue = allVenuesWithStats.find((v: any) => v.name === event.venueId);
-      return { ...event, venueData: linkedVenue || null };
+      return { ...event, buttonLabel: '', buttonLink: '', venueData: linkedVenue || null };
     });
   }
 
@@ -87,9 +89,9 @@ export default async function Home() {
   return (
     <main className="min-h-screen bg-[#0f0f0f] pb-20">
       <Header />
-      
+
       <div className="max-w-7xl mx-auto pt-4 space-y-8 lg:px-0">
-        
+
         {formattedEvents.length > 0 && <SuperHeroCarousel events={formattedEvents} />}
 
         {heroBanners.length > 0 && (
@@ -100,9 +102,9 @@ export default async function Home() {
         )}
 
         <VenueSection title="Trending" venues={formattedTrending} />
-        
+
         {adWidget && <SponsorBanner banner={adWidget} />}
-        
+
         <VenueSection title="Most Visited" venues={formattedMostVisited} />
 
       </div>

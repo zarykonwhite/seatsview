@@ -583,7 +583,8 @@ export default function UploadForm() {
                     <button type="button" onClick={() => setIsCreatingVenue(false)} className="absolute top-3 right-3 p-1 bg-white/10 rounded-full hover:bg-white/20 z-10"><X className="w-4 h-4 text-gray-400" /></button>
                     <input type="text" autoFocus maxLength={50} value={newVenueName} onChange={(e) => setNewVenueName(e.target.value)} placeholder="New venue name (Required)" className={`w-full bg-[#0f0f0f] text-white text-sm rounded-lg pl-3 pr-10 py-2 focus:outline-none border transition-colors ${formErrors.venue ? 'border-red-500' : 'border-transparent'}`} />
                     <input type="text" maxLength={100} value={newVenueLocation} onChange={(e) => setNewVenueLocation(e.target.value)} placeholder="Location (e.g. London, UK)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent" />
-                    <input type="number" value={newVenueCapacity} onChange={(e) => setNewVenueCapacity(e.target.value)} placeholder="Capacity (e.g. 15000)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent" />
+                    {/* <input type="number" value={newVenueCapacity} onChange={(e) => setNewVenueCapacity(e.target.value)} placeholder="Capacity (e.g. 15000)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent" /> */}
+                      <input type="number" value={newVenueCapacity} onChange={(e) => setNewVenueCapacity(e.target.value)} placeholder="Capacity (e.g. 15000)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg pl-7 pr-3 py-2 focus:outline-none border border-transparent" />
                   </div>
                 )}
                 {formErrors.venue && <p className="text-red-500 text-xs mt-1">{formErrors.venue}</p>}

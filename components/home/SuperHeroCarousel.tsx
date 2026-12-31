@@ -157,6 +157,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
             const reviewCount = venue ? (venue.realReviewCount || 0) : 0;
 
             const hasOverlay = Boolean(event.title || event.subtitle);
+            const hasButton = Boolean(event.buttonLabel && event.buttonLink);
 
             return (
               <div
@@ -164,24 +165,45 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
                 className="flex-none w-screen md:w-full snap-center flex flex-col md:flex-row md:h-[400px]"
               >
                 {/* MEDIA SECTION */}
-                <Link
-                  href={`/venue/${venueSlug}`}
-                  className="w-full md:w-[60%] h-64 md:h-full relative md:rounded-2xl overflow-hidden flex-shrink-0 border-b border-white/10 md:border md:border-white/10 block group"
-                >
-                  {isVideo(event.mediaUrl) ? (
-                    <video src={event.mediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                  ) : (
-                    <Image src={event.mediaUrl} alt={event.title || 'Event Media'} fill className="object-cover group-hover:scale-105 transition-transform duration-500" sizes="(max-width: 768px) 100vw, 60vw" />
-                  )}
+                <div className="w-full md:w-[60%] h-64 md:h-full relative md:rounded-2xl overflow-hidden flex-shrink-0 border-b border-white/10 md:border md:border-white/10 group">
+                  <Link href={`/venue/${venueSlug}`} className="block w-full h-full">
+                    {isVideo(event.mediaUrl) ? (
+                      <video src={event.mediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                    ) : (
+                      <Image src={event.mediaUrl} alt={event.title || 'Event Media'} fill className="object-cover group-hover:scale-105 transition-transform duration-500" sizes="(max-width: 768px) 100vw, 60vw" />
+                    )}
+                  </Link>
 
                   {/* Conditional overlay — only when heading or subtitle exists */}
                   {hasOverlay && (
                     <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent p-6 flex flex-col justify-end pointer-events-none">
-                      {event.title && <h3 className="text-white font-black text-4xl md:text-6xl italic tracking-tighter drop-shadow-xl">{event.title}</h3>}
-                      {event.subtitle && <p className="text-gray-200 text-sm md:text-lg font-medium mt-1 drop-shadow-md">{event.subtitle}</p>}
+                      <div className="pointer-events-auto">
+                        {event.title && <h3 className="text-white font-black text-4xl md:text-6xl italic tracking-tighter drop-shadow-xl">{event.title}</h3>}
+                        {event.subtitle && <p className="text-gray-200 text-sm md:text-lg font-medium mt-1 drop-shadow-md">{event.subtitle}</p>}
+                        {hasButton && (
+                          <Link
+                            href={event.buttonLink}
+                            className="inline-block mt-4 bg-[#4ade80] text-black text-sm md:text-base font-bold px-5 py-2 md:px-6 md:py-2.5 rounded-xl hover:bg-green-400 transition-colors"
+                          >
+                            {event.buttonLabel}
+                          </Link>
+                        )}
+                      </div>
                     </div>
                   )}
-                </Link>
+
+                  {/* Button-only (no heading/subtitle) — still show button on media */}
+                  {!hasOverlay && hasButton && (
+                    <div className="absolute inset-0 p-6 flex flex-col justify-end pointer-events-none">
+                      <Link
+                        href={event.buttonLink}
+                        className="inline-block pointer-events-auto bg-[#4ade80] text-black text-sm md:text-base font-bold px-5 py-2 md:px-6 md:py-2.5 rounded-xl hover:bg-green-400 transition-colors"
+                      >
+                        {event.buttonLabel}
+                      </Link>
+                    </div>
+                  )}
+                </div>
 
                 {/* INFO SECTION */}
                 <Link
@@ -213,7 +235,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
                   <div className="flex items-center justify-between mt-auto pt-4 border-t border-white/10 flex-shrink-0">
                     <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-lg">
                       <Armchair className="w-4 h-4 text-gray-400" />
-                      <span className="text-white text-xs md:text-sm font-bold">{formatExactNumber(capacity)}</span>
+                      <span className="text-white text-xs md:text-sm font-bold">~{formatExactNumber(capacity)}</span>
                     </div>
 
                     <div className="flex items-center gap-2">

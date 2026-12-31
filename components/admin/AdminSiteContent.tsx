@@ -16,6 +16,9 @@ interface SuperHeroBanner {
   mediaUrl: string;
   heading?: string;
   subtitle?: string;
+  dates?: string;
+  buttonLabel?: string;
+  buttonLink?: string;
   highlights: string[];
 }
 
@@ -348,13 +351,17 @@ function VenuePicker({
             maxLength={100}
             className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent focus:border-white/10"
           />
-          <input
-            type="number"
-            placeholder="Capacity (optional)"
-            value={newCapacity}
-            onChange={(e) => setNewCapacity(e.target.value)}
-            className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent focus:border-white/10"
-          />
+          {/* Capacity — ~ prefix to signal approximate */}
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm pointer-events-none">~</span>
+            <input
+              type="number"
+              placeholder="Capacity (optional)"
+              value={newCapacity}
+              onChange={(e) => setNewCapacity(e.target.value)}
+              className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg pl-7 pr-3 py-2 focus:outline-none border border-transparent focus:border-white/10"
+            />
+          </div>
           {createError && <p className="text-red-400 text-xs">{createError}</p>}
           <button
             type="button"
@@ -403,9 +410,9 @@ function MediaUploadField({
   };
 
   return (
-    <div>
+    <div className="min-w-0">
       <label className="text-xs font-bold text-gray-400 block mb-1.5">{label}</label>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 min-w-0">
         {value && (
           <div className="w-20 h-20 rounded-lg overflow-hidden bg-[#0f0f0f] border border-white/10 flex-shrink-0">
             {/\.(mp4|webm|mov)$/i.test(value) ? (
@@ -417,7 +424,7 @@ function MediaUploadField({
             )}
           </div>
         )}
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <label
             className={`flex items-center justify-center gap-2 w-full px-3 py-2 rounded-lg text-sm font-medium cursor-pointer transition-colors ${
               isUploading
@@ -449,7 +456,7 @@ function MediaUploadField({
           <button
             type="button"
             onClick={() => onChange('')}
-            className="p-1.5 text-gray-500 hover:text-red-400"
+            className="p-1.5 text-gray-500 hover:text-red-400 flex-shrink-0"
             title="Remove media"
           >
             <X className="w-4 h-4" />
@@ -480,6 +487,9 @@ function SuperHeroSection({
       mediaUrl: '',
       heading: '',
       subtitle: '',
+      dates: '',
+      buttonLabel: '',
+      buttonLink: '',
       highlights: ['', '', '', ''],
     });
     setIsNew(true);
@@ -499,6 +509,11 @@ function SuperHeroSection({
     if (!editing) return;
     if (!editing.eventName || !editing.venueName || !editing.mediaUrl) {
       alert('Event name, venue, and main media are required');
+      return;
+    }
+    // If a button label is set, require a link too
+    if (editing.buttonLabel && editing.buttonLabel.trim() && !(editing.buttonLink && editing.buttonLink.trim())) {
+      alert('Please add a button link when a button label is set');
       return;
     }
     const cleaned: SuperHeroBanner = {
@@ -535,15 +550,27 @@ function SuperHeroSection({
             <button onClick={cancel} className="text-gray-500 hover:text-white"><X className="w-4 h-4" /></button>
           </div>
 
-          <div>
-            <label className="text-xs font-bold text-gray-400 block mb-1.5">Event name *</label>
-            <input
-              type="text"
-              value={editing.eventName}
-              onChange={(e) => setEditing({ ...editing, eventName: e.target.value })}
-              placeholder="e.g. NBA Finals Game 7"
-              className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 border border-white/10 focus:outline-none"
-            />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-gray-400 block mb-1.5">Event name *</label>
+              <input
+                type="text"
+                value={editing.eventName}
+                onChange={(e) => setEditing({ ...editing, eventName: e.target.value })}
+                placeholder="e.g. NBA Finals Game 7"
+                className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 border border-white/10 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-400 block mb-1.5">Event dates (optional)</label>
+              <input
+                type="text"
+                value={editing.dates || ''}
+                onChange={(e) => setEditing({ ...editing, dates: e.target.value })}
+                placeholder="e.g. May 15 – May 17, 2026"
+                className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 border border-white/10 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div>
@@ -587,11 +614,37 @@ function SuperHeroSection({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {/* Button on media overlay — optional */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-gray-400 block mb-1.5">Button label on media (optional)</label>
+              <input
+                type="text"
+                value={editing.buttonLabel || ''}
+                onChange={(e) => setEditing({ ...editing, buttonLabel: e.target.value })}
+                placeholder="e.g. GET TICKETS"
+                className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 border border-white/10 focus:outline-none"
+              />
+              <p className="text-[10px] text-gray-500 mt-1">Shown below subtitle (or below heading if no subtitle).</p>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-400 block mb-1.5">Button link (optional)</label>
+              <input
+                type="text"
+                value={editing.buttonLink || ''}
+                onChange={(e) => setEditing({ ...editing, buttonLink: e.target.value })}
+                placeholder="/venue/..."
+                className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2.5 border border-white/10 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Highlights — full width on mobile so nothing overlaps */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
             {[0, 1, 2, 3].map((idx) => (
               <MediaUploadField
                 key={idx}
-                label={`Highlight ${idx + 1}${idx < 4 ? ' (optional)' : ''}`}
+                label={`Highlight ${idx + 1} (optional)`}
                 value={editing.highlights[idx] || ''}
                 onChange={(url) => {
                   const next = [...editing.highlights];
@@ -632,9 +685,9 @@ function SuperHeroSection({
               </div>
               <div className="flex-1 min-w-0">
                 <h4 className="text-white font-bold text-sm truncate">{b.eventName}</h4>
-                <p className="text-gray-400 text-xs truncate mt-0.5">{b.venueName}</p>
+                <p className="text-gray-400 text-xs truncate mt-0.5">{b.venueName}{b.dates ? ` · ${b.dates}` : ''}</p>
                 {b.heading && <p className="text-[#4ade80] text-xs mt-1">Heading: {b.heading}</p>}
-                <p className="text-gray-600 text-xs mt-1">{b.highlights.filter(Boolean).length} highlights</p>
+                <p className="text-gray-600 text-xs mt-1">{b.highlights.filter(Boolean).length} highlights{b.buttonLabel ? ` · button: ${b.buttonLabel}` : ''}</p>
               </div>
               <div className="flex flex-col gap-2 flex-shrink-0">
                 <button onClick={() => startEdit(b)} className="text-xs text-[#4ade80] hover:underline">Edit</button>

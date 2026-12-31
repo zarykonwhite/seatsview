@@ -131,7 +131,7 @@ export default function VenuePageContent({ venue, reviews }: { venue: any, revie
         </div>
         <div className="flex items-center gap-1.5 bg-[#1a1a1a] px-3 py-1.5 rounded-lg border border-white/10">
           <Armchair className="w-4 h-4 text-[#4ade80]" />
-          <span className="text-white text-sm font-bold">{venue.capacity ? venue.capacity.toLocaleString() : 'N/A'}</span>
+          <span className="text-white text-sm font-bold">{venue.capacity ? `~${venue.capacity.toLocaleString()}` : 'N/A'}</span>
         </div>
       </div>
 

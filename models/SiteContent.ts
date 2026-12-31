@@ -9,6 +9,9 @@ export interface SuperHeroBanner {
   mediaUrl: string;                // main media (image or video)
   heading?: string;                // optional overlay heading
   subtitle?: string;               // optional overlay subtitle
+  dates?: string;                  // optional event dates, e.g. "May 15 – May 17, 2026"
+  buttonLabel?: string;            // optional CTA button on the media (e.g. "GET TICKETS")
+  buttonLink?: string;             // optional CTA link
   highlights: string[];            // 4 highlight image URLs
 }
 
