@@ -4,6 +4,7 @@ import Venue from '@/models/Venue';
 import Review from '@/models/Review';
 import { createClient } from '@/lib/supabase/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
+import { requireModerator } from '@/lib/admin';
 
 const DEFAULT_VENUE_IMAGE =
   'https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?q=80&w=600&auto=format&fit=crop';
@@ -12,13 +13,9 @@ export async function GET() {
   try {
     await connectToDatabase();
 
-    // 1. Fetch all venues
     const venues = await Venue.find({}).lean();
-
-    // 2. Fetch all reviews to extract unique events per venue
     const reviews = await Review.find({}).select('venueId eventName').lean();
 
-    // Group unique events by venueId (which stores the venue name)
     const eventsMap: { [key: string]: Set<string> } = {};
     reviews.forEach((r: any) => {
       if (r.venueId && r.eventName) {
@@ -27,7 +24,6 @@ export async function GET() {
       }
     });
 
-    // 3. Attach the unique events array to each venue
     const venuesWithEvents = venues.map((venue: any) => ({
       ...venue,
       events: Array.from(eventsMap[venue.name] || [])
@@ -49,9 +45,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Not authenticated' }, { status: 401 });
     }
 
-    // Rate limit — 3 venue submissions/day per user
-    const limited = await enforceRateLimit('venueSubmit', user.id);
-    if (limited) return limited;
+    // 2. Rate limit — 3 venues/day per user, EXCEPT admins/moderators
+    // (admin panel venue creation is trusted and never rate-limited).
+    const adminCtx = await requireModerator().catch(() => null);
+    if (!adminCtx) {
+      const limited = await enforceRateLimit('venueSubmit', user.id);
+      if (limited) return limited;
+    }
 
     await connectToDatabase();
     const body = await request.json();
@@ -73,8 +73,7 @@ export async function POST(request: Request) {
     const existingVenue = await Venue.findOne({ name: body.name });
     if (existingVenue) {
       // If the existing venue has no capacity yet and the caller provided one,
-      // fill it in. (Prevents the "capacity not saving" bug where an earlier
-      // creation with capacity 0 blocks all future updates.)
+      // fill it in.
       if (capacity > 0 && (!existingVenue.capacity || existingVenue.capacity === 0)) {
         existingVenue.capacity = capacity;
         await existingVenue.save();
@@ -96,7 +95,6 @@ export async function POST(request: Request) {
       counter++;
     }
 
-    // #32 / #33 — take sportType + imageUrl from body, with safe defaults
     const sportType =
       typeof body.sportType === 'string' && body.sportType.trim()
         ? body.sportType.trim()
@@ -123,7 +121,6 @@ export async function POST(request: Request) {
 
       return NextResponse.json({ success: true, data: newVenue }, { status: 201 });
     } catch (createError: any) {
-      // #30 — slug race
       if (createError?.code === 11000) {
         return NextResponse.json(
           { success: false, error: 'Venue slug conflict — please retry.' },
