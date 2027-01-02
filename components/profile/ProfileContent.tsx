@@ -2,21 +2,32 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { 
-  Star, Heart, MessageSquare, Bookmark, 
-  Image as ImageIcon, Pencil, Check, X, Trash2 
+import {
+  Star, Heart, MessageSquare, Bookmark,
+  Image as ImageIcon, Pencil, Check, X, Trash2,
+  Trophy, Flame, TrendingUp
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import LiveWrapCard, { LiveWrapData } from '@/components/ui/LiveWrapCard';
 
 interface ProfileContentProps {
-  profile: { userId: string; username: string };
+  profile: {
+    userId: string;
+    username: string;
+    bands?: number;
+    level?: number;
+    liveStreak?: number;
+    reviewCount?: number;
+    nationalRank?: number;
+  };
   myReviews: any[];
   likedReviews: any[];
   bookmarkedReviews: any[];
+  liveWraps: LiveWrapData[];
   currentUserId: string;
 }
 
-type Tab = 'reviews' | 'liked' | 'bookmarked';
+type Tab = 'reviews' | 'liked' | 'bookmarked' | 'wraps';
 
 function ModerationBadge({ status }: { status?: string }) {
   if (!status || status === 'approved') return null;
@@ -37,6 +48,7 @@ export default function ProfileContent({
   myReviews,
   likedReviews,
   bookmarkedReviews,
+  liveWraps,
   currentUserId,
 }: ProfileContentProps) {
   const router = useRouter();
@@ -49,6 +61,12 @@ export default function ProfileContent({
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const bands = profile.bands || 0;
+  const level = profile.level || 0;
+  const levelProgress = Math.round(((bands % 100) / 100) * 100);
+  const streak = profile.liveStreak || 0;
+  const nationalRank = profile.nationalRank || 0;
 
   const saveUsername = async () => {
     setUsernameError(null);
@@ -95,6 +113,7 @@ export default function ProfileContent({
     { key: 'reviews', label: 'My Reviews', count: myReviews.length },
     { key: 'liked', label: 'Liked', count: likedReviews.length },
     { key: 'bookmarked', label: 'Bookmarked', count: bookmarkedReviews.length },
+    { key: 'wraps', label: 'Live Wraps', count: liveWraps.length },
   ];
 
   const activeList =
@@ -160,6 +179,37 @@ export default function ProfileContent({
             </p>
           </div>
         </div>
+
+        {/* ─── Bands / Level / Rank / Streak ───────────────────────────────── */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-white/5">
+          <div className="bg-[#0f0f0f] rounded-xl border border-white/5 p-3">
+            <div className="flex items-center gap-1.5 text-gray-500 text-[10px] uppercase tracking-wider mb-1">
+              <Trophy className="w-3.5 h-3.5 text-[#4ade80]" /> Bands
+            </div>
+            <p className="text-white font-bold text-lg">{bands}</p>
+          </div>
+          <div className="bg-[#0f0f0f] rounded-xl border border-white/5 p-3">
+            <div className="flex items-center gap-1.5 text-gray-500 text-[10px] uppercase tracking-wider mb-1">
+              <TrendingUp className="w-3.5 h-3.5 text-[#4ade80]" /> Level
+            </div>
+            <p className="text-white font-bold text-lg">{level}</p>
+            <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden mt-1">
+              <div className="h-full bg-[#4ade80] rounded-full" style={{ width: `${levelProgress}%` }} />
+            </div>
+          </div>
+          <div className="bg-[#0f0f0f] rounded-xl border border-white/5 p-3">
+            <div className="flex items-center gap-1.5 text-gray-500 text-[10px] uppercase tracking-wider mb-1">
+              <Flame className="w-3.5 h-3.5 text-[#4ade80]" /> Streak
+            </div>
+            <p className="text-white font-bold text-lg">{streak}</p>
+          </div>
+          <div className="bg-[#0f0f0f] rounded-xl border border-white/5 p-3">
+            <div className="flex items-center gap-1.5 text-gray-500 text-[10px] uppercase tracking-wider mb-1">
+              <Trophy className="w-3.5 h-3.5 text-[#4ade80]" /> National Rank
+            </div>
+            <p className="text-white font-bold text-lg">{nationalRank ? `#${nationalRank}` : '—'}</p>
+          </div>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -179,8 +229,21 @@ export default function ProfileContent({
         ))}
       </div>
 
-      {/* List */}
-      {activeList.length === 0 ? (
+      {/* ─── LIVE WRAPS TAB ───────────────────────────────────────────────── */}
+      {activeTab === 'wraps' ? (
+        liveWraps.length === 0 ? (
+          <div className="text-center py-20 text-gray-500">
+            <p>No Live Wraps yet.</p>
+            <p className="text-sm mt-1">Post a review from a live event to earn your first Live Wrap.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-4">
+            {liveWraps.map((wrap) => (
+              <LiveWrapCard key={wrap._id} wrap={wrap} variant="compact" />
+            ))}
+          </div>
+        )
+      ) : activeList.length === 0 ? (
         <div className="text-center py-20 text-gray-500">
           {activeTab === 'reviews' && 'You have not posted any reviews yet.'}
           {activeTab === 'liked' && 'You have not liked any reviews yet.'}
@@ -205,7 +268,6 @@ export default function ProfileContent({
                 className={`bg-[#141414] rounded-2xl border border-white/5 overflow-hidden ${isDeleted ? 'opacity-60' : ''}`}
               >
                 <div className="flex gap-4 p-4">
-                  {/* Thumbnail */}
                   <Link
                     href={seatUrl}
                     className="w-28 h-28 rounded-xl overflow-hidden bg-[#1a1a1a] flex-shrink-0 flex items-center justify-center"
@@ -221,7 +283,6 @@ export default function ProfileContent({
                     )}
                   </Link>
 
-                  {/* Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <Link href={seatUrl} className="text-sm font-bold text-white truncate hover:text-[#4ade80]">
@@ -257,7 +318,6 @@ export default function ProfileContent({
                     </div>
                   </div>
 
-                  {/* Delete (only on My Reviews tab, and not for deleted items) */}
                   {showDelete && !isDeleted && (
                     <div className="flex-shrink-0">
                       {confirmDeleteId === review._id ? (
