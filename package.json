@@ -14,17 +14,20 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1166.0",
     "@next/third-parties": "^16.5.3",
+    "@photo-sphere-viewer/core": "^5.15.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.0",
     "@upstash/ratelimit": "^2.2.4",
     "@upstash/redis": "^1.41.1",
     "framer-motion": "^14.9.0",
+    "html2canvas": "^1.4.1",
     "lucide-react": "^1.65.0",
     "mediabunny": "^1.66.8",
     "mongoose": "^9.12.0",
     "next": "^16.5.3",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",

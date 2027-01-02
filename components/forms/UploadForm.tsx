@@ -4,7 +4,8 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Star, Check, ArrowRight, ArrowLeft, Sparkles, X,
-  Search, UploadCloud, AlertCircle, Play, ChevronDown, MapPin
+  Search, UploadCloud, AlertCircle, Play, ChevronDown, MapPin,
+  Camera, Loader2, ShieldCheck, AlertTriangle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { compressImage } from '@/lib/image-compress';
@@ -12,15 +13,51 @@ import { getVideoInfo, trimAndCompressVideo } from '@/lib/video-trim';
 import CompressionOverlay from '@/components/ui/CompressionOverlay';
 import ModerationOverlay from '@/components/ui/ModerationOverlay';
 import VideoTrimmerModal from '@/components/venue/VideoTrimmerModal';
+import CameraCapture from '@/components/ui/CameraCapture';
+import PanoViewer from '@/components/ui/PanoViewer';
 
 const MAX_VIDEO_DURATION_SECONDS = 15;
-const MAX_VIDEO_SIZE_BYTES = 4 * 1024 * 1024;       // final cap after compression
-const MAX_VIDEO_HARD_CAP_BYTES = 30 * 1024 * 1024;  // reject above this
-const MAX_IMAGE_SIZE_BYTES = 1024 * 1024;           // final cap after compression
-const MAX_IMAGE_HARD_CAP_BYTES = 10 * 1024 * 1024;  // reject above this
-const IMAGE_COMPRESS_THRESHOLD = 1.5 * 1024 * 1024; // compress if above this
+const MAX_VIDEO_SIZE_BYTES = 4 * 1024 * 1024;
+const MAX_VIDEO_HARD_CAP_BYTES = 30 * 1024 * 1024;
+const MAX_IMAGE_SIZE_BYTES = 1024 * 1024;
+const MAX_IMAGE_HARD_CAP_BYTES = 10 * 1024 * 1024;
+const IMAGE_COMPRESS_THRESHOLD = 1.5 * 1024 * 1024;
+const PANO_MARKER = '-pano-';
 
-export default function UploadForm() {
+export interface LiveSessionInfo {
+  id: string;
+  eventName: string;
+  venueName: string;
+  venueSlug: string;
+  timezone: string;
+  eventDate: string;
+  startTime: string;
+  endTime: string;
+  details: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+}
+
+interface UploadFormProps {
+  liveSession?: LiveSessionInfo | null;
+}
+
+type GpsStatus = 'idle' | 'checking' | 'verified' | 'not_verified';
+
+interface GpsState {
+  status: GpsStatus;
+  latitude?: number;
+  longitude?: number;
+  distanceMeters?: number;
+  reason?: string;
+}
+
+function isPanoFileName(name: string): boolean {
+  return name.toLowerCase().includes(PANO_MARKER);
+}
+
+export default function UploadForm({ liveSession = null }: UploadFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -28,6 +65,8 @@ export default function UploadForm() {
   const prefillBlock = searchParams.get('block') || '';
   const prefillRow = searchParams.get('row') || '';
   const prefillSeat = searchParams.get('seat') || '';
+
+  const isLive = Boolean(liveSession);
 
   const [currentStep, setCurrentStep] = useState(1);
 
@@ -45,6 +84,7 @@ export default function UploadForm() {
   const [mediaPreviews, setMediaPreviews] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [enlargedMedia, setEnlargedMedia] = useState<{ url: string; type: string } | null>(null);
+  const [panoPreviewUrl, setPanoPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [rating, setRating] = useState(0);
@@ -61,10 +101,16 @@ export default function UploadForm() {
   const [slowHint, setSlowHint] = useState(false);
 
   // Trimmer
-  const [trimState, setTrimState] = useState<{
-    file: File;
-    durationSec: number;
-  } | null>(null);
+  const [trimState, setTrimState] = useState<{ file: File; durationSec: number } | null>(null);
+
+  // Camera capture
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+
+  // GPS verification
+  const [gpsState, setGpsState] = useState<GpsState>({ status: 'idle' });
+
+  // Camera-only capture used this session?
+  const [cameraOnlyUsed, setCameraOnlyUsed] = useState(false);
 
   const [venues, setVenues] = useState<{ _id: string; name: string; location: string; recentViews: number; events: string[]; slug: string }[]>([]);
   const [isLoadingVenues, setIsLoadingVenues] = useState(true);
@@ -75,6 +121,15 @@ export default function UploadForm() {
   const [isEventDropdownOpen, setIsEventDropdownOpen] = useState(false);
   const [eventSearchQuery, setEventSearchQuery] = useState('');
   const eventDropdownRef = useRef<HTMLDivElement>(null);
+
+  // ─── Live session auto-fill ────────────────────────────────────────────────
+  useEffect(() => {
+    if (!liveSession) return;
+    setEventName(liveSession.eventName);
+    if (liveSession.venueName) {
+      setSelectedVenue(liveSession.venueName);
+    }
+  }, [liveSession]);
 
   useEffect(() => {
     async function fetchVenues() {
@@ -172,6 +227,13 @@ export default function UploadForm() {
         setUploadError("Please upload at least one image or video to continue.");
         return;
       }
+      if (isLive) {
+        const hasVideo = mediaFiles.some(f => f.type.startsWith('video/'));
+        if (!hasVideo) {
+          setUploadError("Live event reviews need a video — use the camera to record one.");
+          return;
+        }
+      }
     }
     setFormErrors({});
     setUploadError(null);
@@ -189,13 +251,11 @@ export default function UploadForm() {
     setMediaPreviews(prev => [...prev, URL.createObjectURL(file)]);
   };
 
-  /** Handle a single video file (after compression / trim). */
   const addProcessedVideo = (file: File) => {
     addFileToState(file);
     setCompressing(null);
   };
 
-  /** Called when the user confirms a trim range. */
   const handleTrimConfirm = async (startSec: number, endSec: number) => {
     if (!trimState) return;
     const srcFile = trimState.file;
@@ -204,7 +264,6 @@ export default function UploadForm() {
     setCompressing({ kind: 'video', fileName: srcFile.name, progress: 0 });
 
     try {
-      // Always compress after trim (the trimmed clip may still be > 4MB)
       const { blob } = await trimAndCompressVideo(srcFile, {
         startSec,
         endSec,
@@ -219,7 +278,6 @@ export default function UploadForm() {
     }
   };
 
-  /** Handle a picked/dropped image. */
   const processImageFile = async (file: File) => {
     if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
       setUploadError("Only JPG and PNG images are allowed.");
@@ -239,7 +297,6 @@ export default function UploadForm() {
       return;
     }
 
-    // Compress
     setCompressing({ kind: 'image', fileName: file.name });
     try {
       const { file: compressed } = await compressImage(file, MAX_IMAGE_SIZE_BYTES);
@@ -251,7 +308,6 @@ export default function UploadForm() {
     }
   };
 
-  /** Handle a picked/dropped video. */
   const processVideoFile = async (file: File) => {
     if (mediaFiles.filter(f => f.type.startsWith('video/')).length >= 1) {
       setUploadError("You can only upload a maximum of 1 video.");
@@ -270,12 +326,10 @@ export default function UploadForm() {
       }
 
       if (info.durationSec > MAX_VIDEO_DURATION_SECONDS) {
-        // Open trimmer
         setTrimState({ file, durationSec: info.durationSec });
         return;
       }
 
-      // ≤ 15s — check if needs compression
       if (file.size > MAX_VIDEO_SIZE_BYTES) {
         setCompressing({ kind: 'video', fileName: file.name, progress: 0 });
         try {
@@ -334,6 +388,78 @@ export default function UploadForm() {
     setUploadError(null);
   };
 
+  // ─── Camera capture result ─────────────────────────────────────────────────
+  const handleCameraCapture = (result: { files: File[]; cameraOnly: true }) => {
+    setIsCameraOpen(false);
+    setCameraOnlyUsed(true);
+    setUploadError(null);
+
+    result.files.forEach((f) => {
+      setMediaFiles((prev) => [...prev, f]);
+      setMediaPreviews((prev) => [...prev, URL.createObjectURL(f)]);
+    });
+  };
+
+  // ─── GPS verify ───────────────────────────────────────────────────────────
+  const verifyLocation = async () => {
+    if (!liveSession) return;
+    if (!navigator.geolocation) {
+      setGpsState({ status: 'not_verified', reason: 'Geolocation is not supported by this browser.' });
+      return;
+    }
+    setGpsState({ status: 'checking' });
+    try {
+      const pos: GeolocationPosition = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+        });
+      });
+      const latitude = Number(pos.coords.latitude.toFixed(6));
+      const longitude = Number(pos.coords.longitude.toFixed(6));
+
+      const res = await fetch('/api/live-verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          venueName: liveSession.venueName,
+          latitude,
+          longitude,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setGpsState({ status: 'not_verified', reason: data.error || 'Could not verify location.' });
+        return;
+      }
+      const info = data.data;
+      if (info.verified && info.claimable) {
+        setGpsState({
+          status: 'verified',
+          latitude,
+          longitude,
+          distanceMeters: info.distanceMeters,
+        });
+      } else {
+        setGpsState({
+          status: 'not_verified',
+          latitude,
+          longitude,
+          distanceMeters: info.distanceMeters,
+          reason: info.reason || 'You must be at the venue during the live event window.',
+        });
+      }
+    } catch (err: any) {
+      setGpsState({
+        status: 'not_verified',
+        reason:
+          err?.code === 1
+            ? 'Location permission denied. Enable location access for this site.'
+            : 'Could not get your location. Try again.',
+      });
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: { [key: string]: string } = {};
@@ -352,7 +478,6 @@ export default function UploadForm() {
     setFormErrors({});
     setModerating(true);
 
-    // "Slow hint" — show after 4s
     const slowTimer = setTimeout(() => setSlowHint(true), 4000);
 
     try {
@@ -403,20 +528,28 @@ export default function UploadForm() {
         throw new Error("No media files were uploaded. Please check file sizes and formats.");
       }
 
+      const payload: any = {
+        venueId: finalVenueId,
+        eventName,
+        section,
+        row,
+        seat,
+        rating,
+        reviewText: review,
+        mediaUrls: uploadedUrls,
+        videoDurations,
+      };
+
+      if (isLive && gpsState.status === 'verified' && cameraOnlyUsed) {
+        payload.latitude = gpsState.latitude;
+        payload.longitude = gpsState.longitude;
+        payload.cameraOnly = true;
+      }
+
       const response = await fetch('/api/reviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          venueId: finalVenueId,
-          eventName,
-          section,
-          row,
-          seat,
-          rating,
-          reviewText: review,
-          mediaUrls: uploadedUrls,
-          videoDurations,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json();
@@ -455,6 +588,8 @@ export default function UploadForm() {
     setRating(0);
     setReview('');
     setFormErrors({});
+    setGpsState({ status: 'idle' });
+    setCameraOnlyUsed(false);
   };
 
   const slideVariants = {
@@ -464,6 +599,7 @@ export default function UploadForm() {
   };
 
   const wordCount = review.trim() === '' ? 0 : review.trim().split(/\s+/).length;
+  const isPanoFile = (f: File | undefined) => Boolean(f && isPanoFileName(f.name));
 
   if (success) {
     return (
@@ -503,6 +639,18 @@ export default function UploadForm() {
         onConfirm={handleTrimConfirm}
         onCancel={() => setTrimState(null)}
       />
+      <CameraCapture
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        onCapture={handleCameraCapture}
+        requireVideo={isLive}
+        maxPhotos={2}
+      />
+      <PanoViewer
+        isOpen={!!panoPreviewUrl}
+        imageUrl={panoPreviewUrl}
+        onClose={() => setPanoPreviewUrl(null)}
+      />
 
       <AnimatePresence>
         {enlargedMedia && (
@@ -518,6 +666,23 @@ export default function UploadForm() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Live notice banner */}
+      {isLive && (
+        <div className="mb-4 bg-[#4ade80]/10 border border-[#4ade80]/30 rounded-2xl p-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#4ade80]/20 flex items-center justify-center flex-shrink-0">
+              <ShieldCheck className="w-5 h-5 text-[#4ade80]" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-white font-bold text-sm">Live Event — {liveSession?.eventName}</p>
+              <p className="text-gray-400 text-xs mt-0.5 leading-relaxed">
+                To earn a Live Wrap: stay at the venue, verify your GPS, and post a video captured on your camera (no gallery uploads).
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Progress dots */}
       <div className="flex items-center justify-between mb-6 md:mb-8 relative">
@@ -583,8 +748,10 @@ export default function UploadForm() {
                     <button type="button" onClick={() => setIsCreatingVenue(false)} className="absolute top-3 right-3 p-1 bg-white/10 rounded-full hover:bg-white/20 z-10"><X className="w-4 h-4 text-gray-400" /></button>
                     <input type="text" autoFocus maxLength={50} value={newVenueName} onChange={(e) => setNewVenueName(e.target.value)} placeholder="New venue name (Required)" className={`w-full bg-[#0f0f0f] text-white text-sm rounded-lg pl-3 pr-10 py-2 focus:outline-none border transition-colors ${formErrors.venue ? 'border-red-500' : 'border-transparent'}`} />
                     <input type="text" maxLength={100} value={newVenueLocation} onChange={(e) => setNewVenueLocation(e.target.value)} placeholder="Location (e.g. London, UK)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent" />
-                    {/* <input type="number" value={newVenueCapacity} onChange={(e) => setNewVenueCapacity(e.target.value)} placeholder="Capacity (e.g. 15000)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg px-3 py-2 focus:outline-none border border-transparent" /> */}
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm pointer-events-none">~</span>
                       <input type="number" value={newVenueCapacity} onChange={(e) => setNewVenueCapacity(e.target.value)} placeholder="Capacity (e.g. 15000)" className="w-full bg-[#0f0f0f] text-white text-sm rounded-lg pl-7 pr-3 py-2 focus:outline-none border border-transparent" />
+                    </div>
                   </div>
                 )}
                 {formErrors.venue && <p className="text-red-500 text-xs mt-1">{formErrors.venue}</p>}
@@ -594,7 +761,14 @@ export default function UploadForm() {
               <div className="flex flex-col gap-1.5 md:gap-2" ref={eventDropdownRef}>
                 <label className="text-gray-400 text-xs md:text-sm font-medium">Event Name</label>
                 <div className="relative">
-                  {availableEvents.length > 0 ? (
+                  {isLive ? (
+                    <input
+                      type="text"
+                      value={eventName}
+                      readOnly
+                      className="w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 border border-[#4ade80]/30 focus:outline-none opacity-90"
+                    />
+                  ) : availableEvents.length > 0 ? (
                     <div onClick={() => setIsEventDropdownOpen(true)} className={`w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 border cursor-pointer flex items-center justify-between transition-colors ${formErrors.eventName ? 'border-red-500 ring-1 ring-red-500' : isEventDropdownOpen ? 'border-[#4ade80] ring-1 ring-[#4ade80]' : 'border-white/5'}`}>
                       <span className="truncate pr-2">{eventName || 'Search or select an event...'}</span>
                       <div className="flex items-center gap-2 flex-shrink-0">
@@ -608,7 +782,7 @@ export default function UploadForm() {
                   ) : (
                     <input type="text" maxLength={100} value={eventName} onChange={(e) => { setEventName(e.target.value); setFormErrors(prev => ({...prev, eventName: ''})); }} placeholder={isCreatingVenue ? "e.g. First ever event" : "e.g. Wimbledon Finals 2026"} className={`w-full bg-[#1a1a1a] text-white text-sm md:text-base rounded-xl px-3 py-3 md:px-4 md:py-3.5 focus:outline-none border transition-colors ${formErrors.eventName ? 'border-red-500 ring-1 ring-red-500' : 'focus:ring-1 focus:ring-[#4ade80] border-white/5'}`} />
                   )}
-                  {availableEvents.length > 0 && (
+                  {!isLive && availableEvents.length > 0 && (
                     <AnimatePresence>
                       {isEventDropdownOpen && (
                         <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="absolute top-full left-0 w-full mt-2 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl overflow-hidden z-40">
@@ -665,44 +839,121 @@ export default function UploadForm() {
               <div className="flex flex-col gap-1.5 md:gap-2">
                 <div className="flex justify-between items-end mb-1">
                   <label className="text-gray-400 text-xs md:text-sm font-medium">Upload your views</label>
-                  <span className="text-[10px] md:text-xs text-gray-500">Max 2 Images & 1 Video · 15s max · auto-compressed</span>
+                  <span className="text-[10px] md:text-xs text-gray-500">
+                    {isLive ? 'Live review: video required (camera only)' : 'Max 2 Images & 1 Video · 15s max · auto-compressed'}
+                  </span>
                 </div>
+
+                {isLive && gpsState.status !== 'verified' && (
+                  <div className="bg-[#141414] border border-[#4ade80]/20 rounded-xl p-3 mb-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-[#4ade80] flex-shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-white text-xs font-bold">Verify your location to unlock Live Wrap</p>
+                        <p className="text-gray-400 text-[11px] mt-0.5 leading-relaxed">
+                          We'll check that you're at the venue right now. If not, you can still post a normal review.
+                        </p>
+                        {gpsState.status === 'not_verified' && gpsState.reason && (
+                          <p className="text-red-400 text-[11px] mt-1">{gpsState.reason}</p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={verifyLocation}
+                        disabled={gpsState.status === 'checking'}
+                        className="px-3 py-1.5 rounded-lg bg-[#4ade80] text-black text-[11px] font-bold hover:bg-green-400 disabled:opacity-50 flex items-center gap-1 flex-shrink-0"
+                      >
+                        {gpsState.status === 'checking' ? (
+                          <><Loader2 className="w-3 h-3 animate-spin" /> Checking…</>
+                        ) : (
+                          'Verify GPS'
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isLive && gpsState.status === 'verified' && (
+                  <div className="bg-[#4ade80]/10 border border-[#4ade80]/30 rounded-xl p-2.5 mb-2 flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#4ade80] flex-shrink-0" />
+                    <span className="text-[#4ade80] text-xs font-bold">
+                      Live verified — {gpsState.distanceMeters} m from venue · post a camera video to earn your Live Wrap
+                    </span>
+                  </div>
+                )}
+
                 <input type="file" ref={fileInputRef} onChange={handleMediaUpload} accept="image/jpeg,image/png,video/mp4,video/quicktime,video/webm" multiple className="hidden" />
 
                 {mediaPreviews.length > 0 && (
                   <div className="grid grid-cols-3 gap-2 mb-2">
-                    {mediaPreviews.map((preview, index) => (
-                      <div key={index} onClick={() => setEnlargedMedia({ url: preview, type: mediaFiles[index]?.type || '' })} className="relative aspect-square rounded-xl overflow-hidden border border-white/10 group cursor-pointer bg-[#1a1a1a]">
-                        {mediaFiles[index]?.type.startsWith('video/') ? (
-                          <>
-                            <video src={preview} className="w-full h-full min-h-[100px] object-cover" preload="metadata" muted playsInline />
-                            <div className="absolute inset-0 bg-black/40 flex items-center justify-center group-hover:bg-black/20 transition-colors pointer-events-none"><Play className="w-8 h-8 text-white fill-white" /></div>
-                          </>
-                        ) : (
-                          <img src={preview} alt={`Preview ${index}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                        )}
-                        {/* X button — always visible now (mobile has no hover) */}
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); removeMedia(index); }}
-                          className="absolute top-1 right-1 p-1.5 bg-black/70 rounded-full hover:bg-red-500 active:bg-red-500 transition-colors text-white z-10 touch-manipulation"
-                          aria-label="Remove media"
+                    {mediaPreviews.map((preview, index) => {
+                      const isPano = isPanoFile(mediaFiles[index]);
+                      return (
+                        <div
+                          key={index}
+                          onClick={() => {
+                            if (isPano) {
+                              setPanoPreviewUrl(preview);
+                            } else {
+                              setEnlargedMedia({ url: preview, type: mediaFiles[index]?.type || '' });
+                            }
+                          }}
+                          className="relative aspect-square rounded-xl overflow-hidden border border-white/10 group cursor-pointer bg-[#1a1a1a]"
                         >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                          {mediaFiles[index]?.type.startsWith('video/') ? (
+                            <>
+                              <video src={preview} className="w-full h-full min-h-[100px] object-cover" preload="metadata" muted playsInline />
+                              <div className="absolute inset-0 bg-black/40 flex items-center justify-center group-hover:bg-black/20 transition-colors pointer-events-none"><Play className="w-8 h-8 text-white fill-white" /></div>
+                            </>
+                          ) : (
+                            <img src={preview} alt={`Preview ${index}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                          )}
+                          {isPano && (
+                            <div className="absolute bottom-1 left-1 bg-black/70 text-[#4ade80] text-[9px] font-bold px-1.5 py-0.5 rounded">
+                              360°
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); removeMedia(index); }}
+                            className="absolute top-1 right-1 p-1.5 bg-black/70 rounded-full hover:bg-red-500 active:bg-red-500 transition-colors text-white z-10 touch-manipulation"
+                            aria-label="Remove media"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
                 {mediaPreviews.length < 3 && (
-                  <div onClick={() => fileInputRef.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={handleDrop} className={`w-full border-2 border-dashed rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] transition-colors cursor-pointer flex flex-col items-center justify-center py-10 md:py-14 px-4 group ${uploadError ? 'border-red-500/50 hover:border-red-500' : 'border-white/10 hover:border-[#4ade80]/50'}`}>
+                  <div
+                    className={`w-full border-2 border-dashed rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] transition-colors cursor-pointer flex flex-col items-center justify-center py-10 md:py-14 px-4 group ${uploadError ? 'border-red-500/50 hover:border-red-500' : 'border-white/10 hover:border-[#4ade80]/50'}`}
+                    onClick={() => {
+                      if (isLive) {
+                        setIsCameraOpen(true);
+                      } else {
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => { if (!isLive) handleDrop(e); }}
+                  >
                     <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-[#2a2a2a] flex items-center justify-center mb-2 group-hover:scale-110 transition-transform">
-                      <UploadCloud className={`w-5 h-5 md:w-6 md:h-6 ${uploadError ? 'text-red-400' : 'text-gray-400 group-hover:text-[#4ade80]'} transition-colors`} />
+                      {isLive ? (
+                        <Camera className={`w-5 h-5 md:w-6 md:h-6 ${uploadError ? 'text-red-400' : 'text-gray-400 group-hover:text-[#4ade80]'} transition-colors`} />
+                      ) : (
+                        <UploadCloud className={`w-5 h-5 md:w-6 md:h-6 ${uploadError ? 'text-red-400' : 'text-gray-400 group-hover:text-[#4ade80]'} transition-colors`} />
+                      )}
                     </div>
-                    <p className="text-white text-sm md:text-base font-medium">Click to upload or drag & drop</p>
+                    <p className="text-white text-sm md:text-base font-medium">
+                      {isLive ? 'Open Live Camera' : 'Click to upload or drag & drop'}
+                    </p>
                     <p className="text-gray-500 text-[10px] md:text-xs mt-1 text-center max-w-xs">
-                      Videos up to 15 seconds. Large files are automatically compressed — this may slightly reduce resolution.
+                      {isLive
+                        ? 'Video required · max 2 photos or 1 pano · camera only'
+                        : 'Videos up to 15 seconds. Large files are automatically compressed — this may slightly reduce resolution.'}
                     </p>
                   </div>
                 )}

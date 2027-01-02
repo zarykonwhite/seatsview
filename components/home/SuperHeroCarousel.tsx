@@ -1,10 +1,23 @@
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
-import { Armchair, Star, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Armchair, Star, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { formatCompactNumber, formatExactNumber } from '@/lib/formatNumber';
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+const isVideo = (url: string) => /\.(mp4|webm|ogg|mov|m4v)$/i.test(url);
+
+/** Format "Feb 12" from YYYY-MM-DD */
+function formatChipDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+// ─── Component ───────────────────────────────────────────────────────────────
 
 export default function SuperHeroCarousel({ events }: { events: any[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -15,7 +28,10 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
   const [showMobileButtons, setShowMobileButtons] = useState(false);
   const mobileBtnTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const loopedEvents = events.length > 0 ? [...events, { ...events[0], isClone: true }] : [];
+  // Max 5 events (per the locked spec — the carousel only shows the top 5)
+  const visibleEvents = events.slice(0, 5);
+  const loopedEvents =
+    visibleEvents.length > 0 ? [...visibleEvents, { ...visibleEvents[0], isClone: true }] : [];
 
   const startAutoScroll = () => {
     if (isInteracting) return;
@@ -25,7 +41,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
       if (scrollRef.current) {
         const { scrollLeft, scrollWidth, clientWidth } = scrollRef.current;
 
-        if (scrollLeft >= (scrollWidth - clientWidth - 10)) {
+        if (scrollLeft >= scrollWidth - clientWidth - 10) {
           scrollRef.current.scrollTo({ left: 0, behavior: 'instant' });
           setTimeout(() => {
             if (scrollRef.current) {
@@ -47,7 +63,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
       if (autoScrollTimeoutRef.current) clearTimeout(autoScrollTimeoutRef.current);
       if (mobileBtnTimeoutRef.current) clearTimeout(mobileBtnTimeoutRef.current);
     };
-  }, [isInteracting, events.length]);
+  }, [isInteracting, visibleEvents.length]);
 
   const handleMouseEnter = () => {
     setIsInteracting(true);
@@ -84,7 +100,7 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
       const { clientWidth, scrollLeft, scrollWidth } = scrollRef.current;
 
       if (direction === 'right') {
-        if (scrollLeft >= (scrollWidth - clientWidth - 10)) {
+        if (scrollLeft >= scrollWidth - clientWidth - 10) {
           scrollRef.current.scrollTo({ left: 0, behavior: 'instant' });
           setTimeout(() => {
             if (scrollRef.current) scrollRef.current.scrollBy({ left: clientWidth, behavior: 'smooth' });
@@ -105,16 +121,24 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
     }
   };
 
-  const isVideo = (url: string) => /\.(mp4|webm|ogg|mov|m4v)$/i.test(url);
+  if (visibleEvents.length === 0) {
+    return null;
+  }
 
   return (
     <div className="mb-8 relative group/carousel">
-      <div className="max-w-7xl mx-auto px-4 lg:px-0 mb-4 flex justify-between items-end">
-        <h2 className="text-white font-bold text-xl">Popular Events</h2>
+      {/* Heading + See More */}
+      <div className="max-w-7xl mx-auto px-4 lg:px-0 mb-4 flex items-end justify-between">
+        <h2 className="text-white font-bold text-xl uppercase tracking-wide">Live Events</h2>
+        <Link
+          href="/live-events"
+          className="text-xs md:text-sm font-bold text-[#4ade80] hover:underline underline-offset-4"
+        >
+          See More
+        </Link>
       </div>
 
       <div className="relative max-w-7xl mx-auto">
-
         {/* MOBILE BUTTONS */}
         <div className="md:hidden absolute top-0 left-0 w-full h-64 pointer-events-none z-30">
           <button
@@ -149,105 +173,171 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {loopedEvents.map((event, index) => {
-            const venue = event.venueData;
-            const venueSlug = venue?.slug || '#';
+            const venueSlug = event.venueSlug || '#';
+            const capacity = event.venueCapacity || 0;
+            const rating = event.venueRating || 0;
+            const reviewCount = event.venueReviewCount || 0;
 
-            const capacity = venue ? (venue.displayCapacity || 0) : 0;
-            const rating = venue ? (venue.realRating || 0) : 0;
-            const reviewCount = venue ? (venue.realReviewCount || 0) : 0;
+            const heading = event.heading || event.eventName;
+            const subtitle = event.subtitle || '';
+            const hasOverlay = Boolean(heading || subtitle);
+            const buttonLabel = event.buttonLabel || 'REVIEW NOW';
 
-            const hasOverlay = Boolean(event.title || event.subtitle);
-            const hasButton = Boolean(event.buttonLabel && event.buttonLink);
+            const dates: { date: string; startTime: string; endTime: string; details: string }[] =
+              Array.isArray(event.dates) ? event.dates : [];
 
             return (
               <div
                 key={`${event.id}-${index}`}
-                className="flex-none w-screen md:w-full snap-center flex flex-col md:flex-row md:h-[400px]"
+                className="flex-none w-screen md:w-full snap-center flex flex-col"
               >
-                {/* MEDIA SECTION */}
-                <div className="w-full md:w-[60%] h-64 md:h-full relative md:rounded-2xl overflow-hidden flex-shrink-0 border-b border-white/10 md:border md:border-white/10 group">
-                  <Link href={`/venue/${venueSlug}`} className="block w-full h-full">
+                {/* ─── MEDIA CARD ───────────────────────────────────────────── */}
+                <div className="relative w-full h-64 md:h-[440px] md:rounded-2xl overflow-hidden bg-black border-b border-white/10 md:border md:border-white/10 group">
+                  <Link href={`/venue/${venueSlug}`} className="block w-full h-full relative">
                     {isVideo(event.mediaUrl) ? (
-                      <video src={event.mediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                      <video
+                        src={event.mediaUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
                     ) : (
-                      <Image src={event.mediaUrl} alt={event.title || 'Event Media'} fill className="object-cover group-hover:scale-105 transition-transform duration-500" sizes="(max-width: 768px) 100vw, 60vw" />
+                      <Image
+                        src={event.mediaUrl}
+                        alt={heading || 'Event Media'}
+                        fill
+                        className="object-cover group-hover:scale-105 transition-transform duration-500"
+                        sizes="(max-width: 768px) 100vw, 100vw"
+                      />
+                    )}
+
+                    {/* LIVE NOW pill */}
+                    {event.liveNow && (
+                      <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-[#4ade80] text-black text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full z-10">
+                        <span className="w-1.5 h-1.5 rounded-full bg-black animate-pulse" />
+                        Live Now
+                      </div>
+                    )}
+
+                    {/* Overlay — heading + subtitle + button */}
+                    {hasOverlay && (
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent p-4 md:p-8 flex flex-col justify-end pointer-events-none">
+                        <div className="flex flex-wrap items-end justify-between gap-3 pointer-events-auto">
+                          <div className="min-w-0">
+                            {heading && (
+                              <h3 className="text-white font-black text-2xl md:text-5xl italic tracking-tight drop-shadow-xl leading-tight">
+                                {heading}
+                              </h3>
+                            )}
+                            {subtitle && (
+                              <p className="text-gray-200 text-xs md:text-base font-medium mt-1 max-w-lg drop-shadow-md">
+                                {subtitle}
+                              </p>
+                            )}
+                          </div>
+                          <Link
+                            href={`/venue/${venueSlug}`}
+                            className="flex-shrink-0 bg-white text-black text-xs md:text-sm font-bold px-4 py-2 md:px-5 md:py-2.5 rounded-full hover:bg-[#4ade80] transition-colors whitespace-nowrap"
+                          >
+                            {buttonLabel}
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* No overlay — still show button */}
+                    {!hasOverlay && (
+                      <div className="absolute inset-0 p-4 md:p-8 flex flex-col justify-end pointer-events-none">
+                        <div className="flex justify-end pointer-events-auto">
+                          <Link
+                            href={`/venue/${venueSlug}`}
+                            className="bg-white text-black text-xs md:text-sm font-bold px-4 py-2 md:px-5 md:py-2.5 rounded-full hover:bg-[#4ade80] transition-colors whitespace-nowrap"
+                          >
+                            {buttonLabel}
+                          </Link>
+                        </div>
+                      </div>
                     )}
                   </Link>
-
-                  {/* Conditional overlay — only when heading or subtitle exists */}
-                  {hasOverlay && (
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent p-6 flex flex-col justify-end pointer-events-none">
-                      <div className="pointer-events-auto">
-                        {event.title && <h3 className="text-white font-black text-4xl md:text-6xl italic tracking-tighter drop-shadow-xl">{event.title}</h3>}
-                        {event.subtitle && <p className="text-gray-200 text-sm md:text-lg font-medium mt-1 drop-shadow-md">{event.subtitle}</p>}
-                        {hasButton && (
-                          <Link
-                            href={event.buttonLink}
-                            className="inline-block mt-4 bg-[#4ade80] text-black text-sm md:text-base font-bold px-5 py-2 md:px-6 md:py-2.5 rounded-xl hover:bg-green-400 transition-colors"
-                          >
-                            {event.buttonLabel}
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Button-only (no heading/subtitle) — still show button on media */}
-                  {!hasOverlay && hasButton && (
-                    <div className="absolute inset-0 p-6 flex flex-col justify-end pointer-events-none">
-                      <Link
-                        href={event.buttonLink}
-                        className="inline-block pointer-events-auto bg-[#4ade80] text-black text-sm md:text-base font-bold px-5 py-2 md:px-6 md:py-2.5 rounded-xl hover:bg-green-400 transition-colors"
-                      >
-                        {event.buttonLabel}
-                      </Link>
-                    </div>
-                  )}
                 </div>
 
-                {/* INFO SECTION */}
-                <Link
-                  href={`/venue/${venueSlug}`}
-                  className="w-full md:w-[40%] bg-[#141414] md:rounded-2xl p-5 md:p-6 md:border md:border-white/5 flex flex-col md:h-full hover:bg-[#1a1a1a] transition-colors group"
-                >
-                  <div className="flex-shrink-0 mb-4">
-                    <h4 className="text-white font-bold text-xl md:text-2xl leading-tight group-hover:text-[#4ade80] transition-colors">{event.eventName}</h4>
-                    <div className="mt-2 space-y-1">
-                      <p className="text-gray-400 text-sm truncate w-full">{venue ? venue.name : 'Venue TBD'} • {venue ? venue.location : 'Location TBD'}</p>
-                      {event.dates && (
-                        <p className="text-[#4ade80] text-xs font-bold tracking-wide uppercase">{event.dates}</p>
+                {/* ─── INFO ROW (below the media, per mockup) ──────────────── */}
+                <div className="px-4 md:px-0 pt-4">
+                  <Link
+                    href={`/venue/${venueSlug}`}
+                    className="block hover:opacity-90 transition-opacity"
+                  >
+                    <h4 className="text-white font-bold text-lg md:text-xl leading-tight">
+                      {event.eventName}
+                    </h4>
+                    <p className="text-gray-400 text-xs md:text-sm mt-1 flex items-center gap-1">
+                      <MapPin className="w-3 h-3 flex-shrink-0" />
+                      <span className="truncate">
+                        {event.venueName || 'Venue TBD'}
+                        {event.venueLocation ? ` • ${event.venueLocation}` : ''}
+                      </span>
+                    </p>
+                  </Link>
+
+                  {/* Date chips + Details link */}
+                  <div className="flex items-center justify-between gap-2 mt-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      {dates.length > 0 ? (
+                        dates.slice(0, 3).map((d, i) => (
+                          <span
+                            key={`${d.date}-${i}`}
+                            className="inline-flex items-center gap-1 bg-[#4ade80]/10 border border-[#4ade80]/25 text-[#4ade80] text-[10px] md:text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap"
+                          >
+                            <span className="w-1 h-1 rounded-full bg-[#4ade80]" />
+                            {formatChipDate(d.date)}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-gray-600 text-[10px]">Dates TBA</span>
+                      )}
+                      {dates.length > 3 && (
+                        <span className="text-gray-500 text-[10px]">+{dates.length - 3}</span>
                       )}
                     </div>
+
+                    <Link
+                      href={`/venue/${venueSlug}`}
+                      className="text-[#4ade80] text-[11px] md:text-xs font-bold hover:underline underline-offset-2 whitespace-nowrap flex items-center gap-0.5"
+                    >
+                      &gt;&gt;&gt; Details
+                    </Link>
                   </div>
 
-                  <div className="hidden md:grid grid-cols-2 grid-rows-2 gap-2 w-full flex-grow max-h-[200px] overflow-hidden rounded-lg">
-                    {event.highlights && event.highlights.length > 0 ? (
-                      event.highlights.map((img: string, idx: number) => (
-                        <div key={idx} className="relative w-full h-full overflow-hidden">
-                          <Image src={img} alt="Event Highlight" fill className="object-cover group-hover:scale-110 transition-transform duration-500" sizes="(max-width: 768px) 100vw, 20vw" />
-                        </div>
-                      ))
-                    ) : (
-                      <div className="col-span-2 row-span-2 flex items-center justify-center text-gray-600 text-sm">No highlights available</div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between mt-auto pt-4 border-t border-white/10 flex-shrink-0">
-                    <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-lg">
-                      <Armchair className="w-4 h-4 text-gray-400" />
-                      <span className="text-white text-xs md:text-sm font-bold">~{formatExactNumber(capacity)}</span>
+                  {/* Capacity + rating row */}
+                  <div className="flex items-center justify-between mt-3 pt-3 border-t border-white/5">
+                    <div className="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg">
+                      <Armchair className="w-3.5 h-3.5 text-gray-400" />
+                      <span className="text-white text-[11px] md:text-xs font-bold">
+                        ~{formatExactNumber(capacity)}
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <div className="flex">
                         {[...Array(5)].map((_, i) => (
-                          <Star key={i} className={`w-4 h-4 ${i < Math.floor(rating) ? 'text-[#4ade80] fill-[#4ade80]' : 'text-gray-600'}`} />
+                          <Star
+                            key={i}
+                            className={`w-3.5 h-3.5 ${
+                              i < Math.floor(rating)
+                                ? 'text-[#4ade80] fill-[#4ade80]'
+                                : 'text-gray-600'
+                            }`}
+                          />
                         ))}
                       </div>
-                      <span className="text-gray-400 text-xs">({formatCompactNumber(reviewCount)})</span>
+                      <span className="text-gray-500 text-[11px]">
+                        ({formatCompactNumber(reviewCount)})
+                      </span>
                     </div>
                   </div>
-                </Link>
+                </div>
               </div>
             );
           })}
@@ -266,7 +356,6 @@ export default function SuperHeroCarousel({ events }: { events: any[] }) {
         >
           <ChevronRight className="w-6 h-6" />
         </button>
-
       </div>
     </div>
   );

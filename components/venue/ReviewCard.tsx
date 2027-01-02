@@ -2,8 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react';
 import {
-  Star, MessageSquare, Share2,
-  Image as ImageIcon, X, MoreVertical, Trash2, ChevronLeft, ChevronRight
+  Star, MessageSquare,
+  Image as ImageIcon, X, MoreVertical, Trash2, ChevronLeft, ChevronRight, Scan
 } from 'lucide-react';
 import { useInView, motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
@@ -11,6 +11,8 @@ import CommentsModal from './CommentsModal';
 import ReviewLikeButton from '@/components/ui/ReviewLikeButton';
 import BookmarkButton from '@/components/ui/BookmarkButton';
 import ReportButton from '@/components/ui/ReportButton';
+import PanoViewer from '@/components/ui/PanoViewer';
+import ShareCard from '@/components/ui/ShareCard';
 
 interface ReviewCardProps {
   review: any;
@@ -21,10 +23,14 @@ interface ReviewCardProps {
   currentUserId: string | null;
 }
 
+const VIDEO_REGEX = /\.(mp4|webm|ogg|mov|m4v)$/i;
+const PANO_MARKER = '-pano-';
+
 export default function ReviewCard({ review, venueSlug, block, row, seat, currentUserId }: ReviewCardProps) {
   const router = useRouter();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [isPanoOpen, setIsPanoOpen] = useState(false);
   const [isCommentModalOpen, setIsCommentModalOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -79,7 +85,8 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
   }
 
   const currentMedia = mediaList[currentIndex] || '';
-  const isVideo = currentMedia.match(/\.(mp4|webm|ogg|mov|m4v)$/i);
+  const isVideo = VIDEO_REGEX.test(currentMedia);
+  const isPano = currentMedia.toLowerCase().includes(PANO_MARKER);
 
   useEffect(() => {
     if (videoRef.current && isVideo) {
@@ -111,7 +118,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    if (isVideo) return;
+    if (isVideo || isPano) return;
     e.preventDefault();
     e.stopPropagation();
     const zoomSensitivity = 0.002;
@@ -121,7 +128,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (scale > 1 && !isVideo) {
+    if (scale > 1 && !isVideo && !isPano) {
       setIsDragging(true);
       setDragStart({ x: e.clientX - position.x, y: e.clientY - position.y });
     }
@@ -136,7 +143,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
   const handleMouseUp = () => setIsDragging(false);
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 2 && !isVideo) {
+    if (e.touches.length === 2 && !isVideo && !isPano) {
       const touch1 = e.touches[0];
       const touch2 = e.touches[1];
       const initialDistance = Math.hypot(touch1.clientX - touch2.clientX, touch1.clientY - touch2.clientY);
@@ -144,14 +151,14 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
         (lightboxRef.current as any).initialDistance = initialDistance;
         (lightboxRef.current as any).initialScale = scale;
       }
-    } else if (e.touches.length === 1 && scale > 1 && !isVideo) {
+    } else if (e.touches.length === 1 && scale > 1 && !isVideo && !isPano) {
       setIsDragging(true);
       setDragStart({ x: e.touches[0].clientX - position.x, y: e.touches[0].clientY - position.y });
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (e.touches.length === 2 && !isVideo && lightboxRef.current) {
+    if (e.touches.length === 2 && !isVideo && !isPano && lightboxRef.current) {
       const touch1 = e.touches[0];
       const touch2 = e.touches[1];
       const currentDistance = Math.hypot(touch1.clientX - touch2.clientX, touch1.clientY - touch2.clientY);
@@ -161,7 +168,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
         const newScale = Math.min(Math.max(1, initialScale * (currentDistance / initialDistance)), 4);
         setScale(newScale);
       }
-    } else if (e.touches.length === 1 && isDragging && scale > 1 && !isVideo) {
+    } else if (e.touches.length === 1 && isDragging && scale > 1 && !isVideo && !isPano) {
       setPosition({
         x: e.touches[0].clientX - dragStart.x,
         y: e.touches[0].clientY - dragStart.y
@@ -192,6 +199,31 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
     }
   };
 
+  const handleMediaClick = () => {
+    if (isPano) {
+      setIsPanoOpen(true);
+    } else {
+      setIsLightboxOpen(true);
+    }
+  };
+
+  // Share card data — first media as preview image
+  const shareData = {
+    reviewId: review._id,
+    username: review.username || 'Anonymous',
+    eventName: review.eventName,
+    venueName: venueSlug ? venueSlug.replace(/-/g, ' ') : '',
+    venueSlug,
+    block: review.section || block,
+    row: review.row || row,
+    seat: review.seat || seat,
+    rating: review.rating || 0,
+    reviewText: review.reviewText,
+    mediaUrl: mediaList[0] || null,
+    isVideo: VIDEO_REGEX.test(mediaList[0] || ''),
+    date: review.createdAt || review.updatedAt || null,
+  };
+
   return (
     <>
       <div ref={cardRef} className="bg-[#141414] rounded-2xl border border-white/5 overflow-hidden">
@@ -208,21 +240,36 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
         {mediaList.length > 0 ? (
           <div
             className="relative w-full h-64 md:h-80 bg-black group flex items-center justify-center overflow-hidden cursor-pointer"
-            onClick={() => setIsLightboxOpen(true)}
+            onClick={handleMediaClick}
             onMouseMove={triggerScrollUI}
             onTouchStart={triggerScrollUI}
           >
-            <video
-              ref={videoRef}
-              src={isVideo ? currentMedia : undefined}
-              loop playsInline muted suppressHydrationWarning={true}
-              className={`w-full h-full object-contain ${isVideo ? 'block' : 'hidden'}`}
-            />
-            <img
-              src={!isVideo ? currentMedia : undefined}
-              alt="Seat View"
-              className={`w-full h-full object-cover ${!isVideo ? 'block' : 'hidden'}`}
-            />
+            {isVideo ? (
+              <video
+                ref={videoRef}
+                src={currentMedia}
+                loop playsInline muted suppressHydrationWarning={true}
+                className="w-full h-full object-contain"
+              />
+            ) : isPano ? (
+              <img
+                src={currentMedia}
+                alt="360° panoramic view"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <img
+                src={currentMedia}
+                alt="Seat View"
+                className="w-full h-full object-cover"
+              />
+            )}
+
+            {isPano && (
+              <div className="absolute bottom-3 left-3 bg-black/70 text-[#4ade80] text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-1 z-20">
+                <Scan className="w-3 h-3" /> 360°
+              </div>
+            )}
 
             {mediaList.length > 1 && (
               <AnimatePresence>
@@ -287,7 +334,7 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
             </div>
 
             <div className="flex items-center gap-4 text-gray-400 relative">
-              <button onClick={() => { if (navigator.share) navigator.share({ title: 'SeatsView', url: window.location.href }); else { navigator.clipboard.writeText(window.location.href); alert('Link copied!'); } }} className="hover:text-white"><Share2 className="w-4 h-4" /></button>
+              <ShareCard data={shareData} trigger="icon" />
 
               <BookmarkButton
                 reviewId={review._id}
@@ -337,6 +384,12 @@ export default function ReviewCard({ review, venueSlug, block, row, seat, curren
         review={review}
         onCommentAdded={() => router.refresh()}
         currentUserId={currentUserId}
+      />
+
+      <PanoViewer
+        isOpen={isPanoOpen}
+        imageUrl={isPano ? currentMedia : null}
+        onClose={() => setIsPanoOpen(false)}
       />
 
       <AnimatePresence>

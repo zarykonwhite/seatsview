@@ -21,6 +21,47 @@ function isString(v: unknown): v is string {
 function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v.trim().length > 0;
 }
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && isFinite(v);
+}
+
+/**
+ * Validate the new Live Event Session shape on a superHero banner.
+ * Returns an error string, or null if valid.
+ */
+function validateLiveSession(b: any): string | null {
+  // dates — list of { date, startTime, endTime, details }
+  if (!Array.isArray(b?.dates)) return 'dates must be an array of event dates';
+  if (b.dates.length === 0) return 'at least one event date is required';
+  for (const d of b.dates) {
+    if (!isNonEmptyString(d?.date)) return 'each date needs a date (YYYY-MM-DD)';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return 'date must be YYYY-MM-DD';
+    if (!isNonEmptyString(d?.startTime) || !isNonEmptyString(d?.endTime)) {
+      return 'each date needs startTime and endTime (HH:mm)';
+    }
+    if (!/^\d{2}:\d{2}$/.test(d.startTime) || !/^\d{2}:\d{2}$/.test(d.endTime)) {
+      return 'startTime and endTime must be HH:mm';
+    }
+    if (d.endTime <= d.startTime) return 'endTime must be after startTime';
+    if (!isString(d?.details)) return 'each date needs a details string (can be empty)';
+  }
+
+  // timezone — IANA name (basic shape check — full validation needs a library)
+  if (!isNonEmptyString(b?.timezone)) return 'timezone is required (e.g. Australia/Sydney)';
+
+  // GPS
+  if (!isFiniteNumber(b?.latitude) || b.latitude < -90 || b.latitude > 90) {
+    return 'latitude must be a number between -90 and 90';
+  }
+  if (!isFiniteNumber(b?.longitude) || b.longitude < -180 || b.longitude > 180) {
+    return 'longitude must be a number between -180 and 180';
+  }
+  if (!isFiniteNumber(b?.radiusMeters) || b.radiusMeters <= 0 || b.radiusMeters > 5000) {
+    return 'radiusMeters must be a number between 1 and 5000';
+  }
+
+  return null;
+}
 
 function validateSuperHeroBanners(data: any): string | null {
   if (!Array.isArray(data)) return 'superHero data must be an array';
@@ -29,17 +70,22 @@ function validateSuperHeroBanners(data: any): string | null {
     if (!isNonEmptyString(b?.eventName)) return 'Each superHero banner needs an eventName';
     if (!isNonEmptyString(b?.venueName)) return 'Each superHero banner needs a venueName';
     if (!isNonEmptyString(b?.mediaUrl)) return 'Each superHero banner needs a mediaUrl';
+
     if (!Array.isArray(b?.highlights)) return 'highlights must be an array';
     if (b.highlights.length > 4) return 'Maximum 4 highlight images per banner';
+
     if (b.heading !== undefined && !isString(b.heading)) return 'heading must be a string';
     if (b.subtitle !== undefined && !isString(b.subtitle)) return 'subtitle must be a string';
-    if (b.dates !== undefined && !isString(b.dates)) return 'dates must be a string';
     if (b.buttonLabel !== undefined && !isString(b.buttonLabel)) return 'buttonLabel must be a string';
     if (b.buttonLink !== undefined && !isString(b.buttonLink)) return 'buttonLink must be a string';
-    // If a button label is given, require a link too (so the button actually works)
+
     if (isNonEmptyString(b.buttonLabel) && !isNonEmptyString(b.buttonLink)) {
       return 'buttonLink is required when buttonLabel is set';
     }
+
+    // Live Event Session validation
+    const sessionError = validateLiveSession(b);
+    if (sessionError) return sessionError;
   }
   return null;
 }
