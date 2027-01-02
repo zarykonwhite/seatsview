@@ -14,7 +14,7 @@ interface LiveEventDate {
   date: string;      // YYYY-MM-DD
   startTime: string; // HH:mm
   endTime: string;   // HH:mm
-  details: string;   // per-date description
+  details: string;
 }
 
 interface SuperHeroBanner {
@@ -73,7 +73,7 @@ async function uploadToR2(file: File): Promise<string> {
   return data.url as string;
 }
 
-// ─── Timezone list (common ones) ─────────────────────────────────────────────
+// ─── Timezone list ───────────────────────────────────────────────────────────
 
 const TIMEZONES = [
   'UTC',
@@ -121,12 +121,14 @@ export default function AdminSiteContent() {
   useEffect(() => { load(); }, [load]);
 
   const saveSection = async (key: Tab, sectionData: any) => {
+    console.log(`[SAVE] PATCH key=${key}`, sectionData);
     const res = await fetch('/api/admin/site-content', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key, data: sectionData }),
     });
     const json = await res.json();
+    console.log(`[SAVE] response`, json);
     if (!json.success) throw new Error(json.error || 'Save failed');
     await load();
   };
@@ -139,7 +141,7 @@ export default function AdminSiteContent() {
     return (
       <div className="py-10 text-center">
         <p className="text-red-400 mb-4">{error}</p>
-        <button onClick={load} className="bg-[#4ade80] text-black px-4 py-2 rounded-lg font-bold">
+        <button type="button" onClick={load} className="bg-[#4ade80] text-black px-4 py-2 rounded-lg font-bold">
           Retry
         </button>
       </div>
@@ -150,13 +152,13 @@ export default function AdminSiteContent() {
 
   return (
     <div className="w-full">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-white">Site Content</h1>
           <p className="text-gray-500 text-sm mt-1">Manage live events, banners and ad widget</p>
         </div>
         <button
+          type="button"
           onClick={load}
           className="p-2 rounded-lg bg-[#1a1a1a] text-gray-400 hover:text-white self-start sm:self-auto"
           aria-label="Refresh"
@@ -165,7 +167,6 @@ export default function AdminSiteContent() {
         </button>
       </div>
 
-      {/* Tabs */}
       <div className="flex items-center gap-2 mb-6 overflow-x-auto scrollbar-hide">
         <TabButton active={activeTab === 'superHero'} onClick={() => setActiveTab('superHero')}>
           Live Events ({data.superHero.length})
@@ -207,6 +208,7 @@ export default function AdminSiteContent() {
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors ${
         active ? 'bg-[#4ade80] text-black' : 'bg-[#1a1a1a] text-gray-400 hover:text-white'
@@ -217,7 +219,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-// ─── Venue picker (searchable dropdown + create new + returns full venue) ────
+// ─── Venue picker ────────────────────────────────────────────────────────────
 
 interface VenueOption {
   _id: string;
@@ -504,7 +506,7 @@ function MediaUploadField({
   );
 }
 
-// ─── Live Event Session — dates editor ───────────────────────────────────────
+// ─── Dates editor ────────────────────────────────────────────────────────────
 
 function DatesEditor({
   dates,
@@ -614,7 +616,7 @@ function DatesEditor({
   );
 }
 
-// ─── SuperHero section (Live Event Session editor) ───────────────────────────
+// ─── SuperHero section ───────────────────────────────────────────────────────
 
 function SuperHeroSection({
   banners,
@@ -626,6 +628,7 @@ function SuperHeroSection({
   const [editing, setEditing] = useState<SuperHeroBanner | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [geoBusy, setGeoBusy] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const startNew = () => {
     setEditing({
@@ -705,16 +708,28 @@ function SuperHeroSection({
     const newBanners = isNew
       ? [...banners, cleaned]
       : banners.map((b) => (b.id === cleaned.id ? cleaned : b));
-    await onSave(newBanners);
-    cancel();
+
+    setIsSaving(true);
+    try {
+      await onSave(newBanners);
+      cancel();
+    } catch (err: any) {
+      console.error('[SAVE Live Event failed]:', err);
+      alert('Save failed: ' + (err?.message || 'Unknown error'));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const remove = async (id: string) => {
     if (!confirm('Delete this live event?')) return;
-    await onSave(banners.filter((b) => b.id !== id));
+    try {
+      await onSave(banners.filter((b) => b.id !== id));
+    } catch (err: any) {
+      alert('Delete failed: ' + (err?.message || 'Unknown error'));
+    }
   };
 
-  /** Auto-fill GPS from venue if the venue has coords stored — else try geolocation browser */
   const onVenueChange = (venue: VenueOption | null) => {
     if (!editing) return;
     if (!venue) {
@@ -757,6 +772,7 @@ function SuperHeroSection({
     <div>
       {!editing && (
         <button
+          type="button"
           onClick={startNew}
           className="mb-4 flex items-center gap-2 bg-[#4ade80] text-black px-4 py-2 rounded-lg text-sm font-bold hover:bg-green-400"
         >
@@ -768,7 +784,7 @@ function SuperHeroSection({
         <div className="bg-[#141414] rounded-2xl border border-white/10 p-4 mb-6 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-white font-bold">{isNew ? 'New Live Event' : 'Edit Live Event'}</h3>
-            <button onClick={cancel} className="text-gray-500 hover:text-white"><X className="w-4 h-4" /></button>
+            <button type="button" onClick={cancel} className="text-gray-500 hover:text-white"><X className="w-4 h-4" /></button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -857,7 +873,6 @@ function SuperHeroSection({
             </div>
           </div>
 
-          {/* ─── LIVE SESSION DETAILS ─────────────────────────────────────── */}
           <div className="pt-2 border-t border-white/5">
             <DatesEditor
               dates={editing.dates || []}
@@ -866,7 +881,6 @@ function SuperHeroSection({
             />
           </div>
 
-          {/* GPS */}
           <div className="pt-2 border-t border-white/5 space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-gray-400 flex items-center gap-1.5">
@@ -920,7 +934,6 @@ function SuperHeroSection({
             </div>
           </div>
 
-          {/* Highlights */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
             {[0, 1, 2, 3].map((idx) => (
               <MediaUploadField
@@ -938,11 +951,11 @@ function SuperHeroSection({
           </div>
 
           <div className="flex gap-2 justify-end pt-2">
-            <button onClick={cancel} className="px-4 py-2 rounded-lg bg-[#2a2a2a] text-white text-sm font-medium hover:bg-[#333]">
+            <button type="button" onClick={cancel} className="px-4 py-2 rounded-lg bg-[#2a2a2a] text-white text-sm font-medium hover:bg-[#333]">
               Cancel
             </button>
-            <button onClick={save} className="px-4 py-2 rounded-lg bg-[#4ade80] text-black text-sm font-bold hover:bg-green-400 flex items-center gap-2">
-              <Save className="w-4 h-4" /> Save Live Event
+            <button type="button" onClick={save} disabled={isSaving} className="px-4 py-2 rounded-lg bg-[#4ade80] text-black text-sm font-bold hover:bg-green-400 disabled:opacity-50 flex items-center gap-2">
+              {isSaving ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</> : <><Save className="w-4 h-4" /> Save Live Event</>}
             </button>
           </div>
         </div>
@@ -976,8 +989,8 @@ function SuperHeroSection({
                 {b.heading && <p className="text-[#4ade80] text-xs mt-1 truncate">Heading: {b.heading}</p>}
               </div>
               <div className="flex flex-col gap-2 flex-shrink-0">
-                <button onClick={() => startEdit(b)} className="text-xs text-[#4ade80] hover:underline">Edit</button>
-                <button onClick={() => remove(b.id)} className="text-xs text-red-400 hover:underline">Delete</button>
+                <button type="button" onClick={() => startEdit(b)} className="text-xs text-[#4ade80] hover:underline">Edit</button>
+                <button type="button" onClick={() => remove(b.id)} className="text-xs text-red-400 hover:underline">Delete</button>
               </div>
             </div>
           ))
@@ -1025,6 +1038,8 @@ function HeroSection({
     setIsSaving(true);
     try {
       await onSave(draft);
+    } catch (err: any) {
+      alert('Save failed: ' + (err?.message || 'Unknown error'));
     } finally {
       setIsSaving(false);
     }
@@ -1033,7 +1048,7 @@ function HeroSection({
   return (
     <div className="space-y-4">
       {draft.length < 2 && (
-        <button onClick={add} className="flex items-center gap-2 bg-[#4ade80] text-black px-4 py-2 rounded-lg text-sm font-bold hover:bg-green-400">
+        <button type="button" onClick={add} className="flex items-center gap-2 bg-[#4ade80] text-black px-4 py-2 rounded-lg text-sm font-bold hover:bg-green-400">
           <Plus className="w-4 h-4" /> Add Hero Banner ({draft.length}/2)
         </button>
       )}
@@ -1049,10 +1064,10 @@ function HeroSection({
           <div className="flex items-center justify-between">
             <h3 className="text-white font-bold text-sm">Banner {idx + 1}</h3>
             <div className="flex items-center gap-2">
-              <button onClick={() => update(idx, { enabled: !banner.enabled })} className="text-gray-400 hover:text-white">
+              <button type="button" onClick={() => update(idx, { enabled: !banner.enabled })} className="text-gray-400 hover:text-white">
                 {banner.enabled ? <ToggleRight className="w-6 h-6 text-[#4ade80]" /> : <ToggleLeft className="w-6 h-6" />}
               </button>
-              <button onClick={() => remove(idx)} className="text-red-400 hover:text-red-300">
+              <button type="button" onClick={() => remove(idx)} className="text-red-400 hover:text-red-300">
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
@@ -1115,6 +1130,7 @@ function HeroSection({
 
       {draft.length > 0 && (
         <button
+          type="button"
           onClick={save}
           disabled={isSaving}
           className="w-full bg-[#4ade80] text-black font-bold py-2.5 rounded-lg hover:bg-green-400 disabled:opacity-50 flex items-center justify-center gap-2"
@@ -1155,6 +1171,8 @@ function AdSection({
     setIsSaving(true);
     try {
       await onSave(draft);
+    } catch (err: any) {
+      alert('Save failed: ' + (err?.message || 'Unknown error'));
     } finally {
       setIsSaving(false);
     }
@@ -1165,6 +1183,7 @@ function AdSection({
       <div className="flex items-center justify-between">
         <h3 className="text-white font-bold text-sm">Wide Ad Widget (between Trending and Most Visited)</h3>
         <button
+          type="button"
           onClick={() => setDraft({ ...draft, enabled: !draft.enabled })}
           className="flex items-center gap-2 text-xs text-gray-400 hover:text-white"
         >
@@ -1227,6 +1246,7 @@ function AdSection({
       </div>
 
       <button
+        type="button"
         onClick={save}
         disabled={isSaving}
         className="w-full bg-[#4ade80] text-black font-bold py-2.5 rounded-lg hover:bg-green-400 disabled:opacity-50 flex items-center justify-center gap-2"
